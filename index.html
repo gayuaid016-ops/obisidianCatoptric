@@ -9,6 +9,47 @@
 <body>
   <main id="game-container">
     <canvas id="game-canvas" aria-label="Obsidian Catoptric Game Canvas"></canvas>
+
+    <section id="login-overlay" class="overlay" aria-label="Login and Level Select">
+      <div class="login-card">
+        <div class="card-header">
+          <div class="prism-badge" aria-hidden="true"></div>
+          <h1>OBSIDIAN CATOPTRIC</h1>
+          <p class="subtitle">Volcanic Glass Quarry &amp; Optical Reflection Puzzle</p>
+        </div>
+
+        <form id="login-form" class="login-form" novalidate>
+          <div class="field">
+            <label for="username">Explorer ID</label>
+            <input id="username" name="username" type="text" placeholder="Enter your name" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="password">Access Key</label>
+            <input id="password" name="password" type="password" placeholder="Enter password" autocomplete="current-password" required />
+          </div>
+          <button type="submit" id="login-btn" class="btn btn-primary">Login</button>
+          <p id="login-status" class="status-text" role="status"></p>
+        </form>
+
+        <div class="levels-section">
+          <h2>Select Level</h2>
+          <div class="level-grid">
+            <button type="button" class="level-card selected" data-level="0">
+              <span class="level-tag">LVL 1</span>
+              <strong>Sunlit Quarry Terrace</strong>
+              <span class="level-desc">Calm environment &amp; guided reflector puzzle</span>
+            </button>
+            <button type="button" class="level-card" data-level="1">
+              <span class="level-tag">LVL 2</span>
+              <strong>Obsidian Resonance</strong>
+              <span class="level-desc">Multiple reflectors, wind gusts &amp; cleavage hazards</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" id="start-btn" class="btn btn-start" disabled>Start Game</button>
+      </div>
+    </section>
   </main>
 
   <script type="module" src="js/main.js"></script>
