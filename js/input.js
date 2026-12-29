@@ -8,6 +8,7 @@ const KEY_BINDINGS = {
   tiltUp: ['KeyT', 'PageUp'],
   tiltDown: ['KeyG', 'PageDown'],
   reset: ['Backspace'],
+  toggleBounds: ['KeyB'],
 };
 
 /**

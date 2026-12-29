@@ -10,6 +10,7 @@ import { InteractableManager } from './interactables.js';
 import { CatoptricAssembly } from './catoptric.js';
 import { SunbeamSystem } from './sunbeam.js';
 import { PuzzleManager } from './puzzle.js';
+import { renderCollisionDebug } from './physics.js';
 
 /**
  * Core game orchestrator wiring the loop, update system,
@@ -28,12 +29,15 @@ export class Game {
     this.updateSystem = new UpdateSystem();
     this.animationSystem = new AnimationSystem();
     this.environment = new QuarryEnvironment();
-    this.player = new Player(this.input, this.environment);
-    this.tokens = new TokenManager();
     this.interactables = new InteractableManager();
     this.catoptric = new CatoptricAssembly(this.environment);
+    this.player = new Player(this.input, this.environment, () =>
+      this.catoptric.getObjectColliders()
+    );
+    this.tokens = new TokenManager();
     this.sunbeams = new SunbeamSystem();
     this.puzzle = new PuzzleManager();
+    this.showCollisionBounds = false;
 
     // Animated catoptric prism beacons placed across quarry platforms
     this.prisms = [
@@ -61,6 +65,9 @@ export class Game {
           tokensCollected: this.tokens.collectedCount,
           tokensTotal: this.tokens.totalCount,
         });
+        if (this.input.wasJustPressed('toggleBounds')) {
+          this.showCollisionBounds = !this.showCollisionBounds;
+        }
         if (this.input.wasJustPressed('reset')) {
           this.catoptric.reset();
           this.interactables.reset();
@@ -91,6 +98,20 @@ export class Game {
       },
     });
     this.renderSystem.addLayer(this.player);
+    this.renderSystem.addLayer({
+      render: (ctx) => {
+        if (!this.showCollisionBounds) return;
+        renderCollisionDebug(ctx, {
+          terrain: this.environment.getColliders(),
+          objects: this.catoptric.getObjectColliders(),
+          tokens: this.tokens.tokens.map((t) => ({
+            ...t,
+            radius: this.tokens.radius + 6,
+          })),
+          player: this.player.getBounds(),
+        });
+      },
+    });
     this.renderSystem.addLayer(this.puzzle);
 
     this.loop = new GameLoop({

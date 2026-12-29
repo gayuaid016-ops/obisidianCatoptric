@@ -114,6 +114,47 @@ export class CatoptricAssembly {
     return this.receivers.find((r) => r.isReceivingBeam) || null;
   }
 
+  /**
+   * Return object boundaries for catoptric pedestals and receivers (one-way standable tops).
+   */
+  getObjectColliders() {
+    const colliders = [
+      {
+        id: 'emitter-plinth',
+        x: this.emitter.x - 16,
+        y: this.emitter.y - 28,
+        width: 32,
+        height: 28,
+        kind: 'oneway',
+      },
+    ];
+
+    for (const ref of this.reflectors) {
+      colliders.push({
+        id: `${ref.id}-plinth`,
+        x: ref.x - 14,
+        y: ref.pivotY + 6,
+        width: 28,
+        height: ref.y - (ref.pivotY + 6),
+        kind: 'oneway',
+      });
+    }
+
+    for (let i = 0; i < this.receivers.length; i++) {
+      const r = this.receivers[i];
+      colliders.push({
+        id: `receiver-plinth-${i}`,
+        x: r.x - 24,
+        y: r.y - 24,
+        width: 48,
+        height: 24,
+        kind: 'oneway',
+      });
+    }
+
+    return colliders;
+  }
+
   reset() {
     for (const ref of this.reflectors) {
       ref.angleIndex = 0;

@@ -56,6 +56,18 @@ export class QuarryEnvironment {
   }
 
   /**
+   * Return all environment collision boundaries including cliff walls and magma hazard.
+   */
+  getColliders() {
+    return [
+      ...this.platforms,
+      { id: 'wall-left', x: 0, y: 0, width: 32, height: 630, kind: 'wall' },
+      { id: 'wall-right', x: this.width - 32, y: 0, width: 32, height: 610, kind: 'wall' },
+      { id: 'magma-hazard', x: 520, y: 668, width: 140, height: 52, kind: 'hazard' },
+    ];
+  }
+
+  /**
    * Update ambient quarry animations (embers, magma pulse).
    * @param {number} dt
    */

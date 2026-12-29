@@ -1,3 +1,5 @@
+import { overlapsCircleAABB } from './physics.js';
+
 /**
  * Lightweight collectible light-shard tokens scattered across quarry platforms and ledges.
  */
@@ -40,15 +42,10 @@ export class TokenManager {
 
     if (!playerBounds) return;
 
-    const pickupRadius = this.radius + 14;
-    const px = playerBounds.x + playerBounds.width / 2;
-    const py = playerBounds.y + playerBounds.height / 2;
-
     for (const token of this.tokens) {
       if (token.collected) continue;
-      const dx = px - token.x;
-      const dy = py - token.y;
-      if (dx * dx + dy * dy <= pickupRadius * pickupRadius) {
+      const circle = { x: token.x, y: token.y, radius: this.radius + 6 };
+      if (overlapsCircleAABB(circle, playerBounds)) {
         token.collected = true;
       }
     }

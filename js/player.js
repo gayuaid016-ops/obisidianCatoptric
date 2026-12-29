@@ -1,17 +1,25 @@
 import { CONFIG } from './config.js';
+import {
+  clampToWorldBounds,
+  resolveHorizontalCollisions,
+  resolveVerticalCollisions,
+} from './physics.js';
 
 /**
- * Playable character with fixed-timestep platformer physics,
- * collision against quarry surfaces, and procedural obsidian-cloak animation.
+ * Playable character with fixed-timestep movement physics (coyote time,
+ * jump buffering, variable jump height) and sprite collision against
+ * terrain and interactive object boundaries.
  */
 export class Player {
   /**
    * @param {import('./input.js').InputManager} input
    * @param {import('./environment.js').QuarryEnvironment} environment
+   * @param {() => Array<{ x: number, y: number, width: number, height: number, kind?: string }>} [getExtraColliders]
    */
-  constructor(input, environment) {
+  constructor(input, environment, getExtraColliders = null) {
     this.input = input;
     this.environment = environment;
+    this.getExtraColliders = getExtraColliders;
 
     const p = CONFIG.PLAYER;
     this.width = p.WIDTH;
@@ -27,6 +35,7 @@ export class Player {
     this.facing = 1; // 1 = right, -1 = left
     this.onGround = false;
     this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
     this.animTime = 0;
   }
 
@@ -39,6 +48,7 @@ export class Player {
     this.vy = 0;
     this.onGround = false;
     this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
   }
 
   getBounds() {
@@ -53,7 +63,7 @@ export class Player {
   }
 
   /**
-   * Fixed-timestep physics and surface collision.
+   * Fixed-timestep physics and sprite collision resolution.
    * @param {number} dt
    */
   fixedUpdate(dt) {
@@ -61,7 +71,7 @@ export class Player {
     this.prevX = this.x;
     this.prevY = this.y;
 
-    // Horizontal movement
+    // Horizontal acceleration & ground friction
     const moveDir = (this.input.isDown('right') ? 1 : 0) - (this.input.isDown('left') ? 1 : 0);
     if (moveDir !== 0) {
       this.facing = moveDir;
@@ -78,71 +88,52 @@ export class Player {
         this.vx -= Math.sign(this.vx) * decel;
       }
     } else {
-      // Gentle air drag
       this.vx *= Math.max(0, 1 - 1.5 * dt);
     }
 
-    // Coyote time & jump
+    // Coyote time & jump buffering
     if (this.onGround) {
       this.coyoteTimer = p.COYOTE_TIME;
     } else {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     }
 
-    if (this.input.wasJustPressed('jump') && this.coyoteTimer > 0) {
+    if (this.input.wasJustPressed('jump')) {
+      this.jumpBufferTimer = 0.12;
+    } else {
+      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+    }
+
+    if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
       this.vy = p.JUMP_VELOCITY;
       this.onGround = false;
       this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+    }
+
+    // Variable jump height when releasing jump early
+    if (!this.input.isDown('jump') && this.vy < -180) {
+      this.vy += p.GRAVITY * 1.45 * dt;
     }
 
     // Gravity
     this.vy = Math.min(p.MAX_FALL_SPEED, this.vy + p.GRAVITY * dt);
 
-    const surfaces = this.environment.getSurfaces();
+    const colliders = this.getExtraColliders
+      ? [...this.environment.getColliders(), ...this.getExtraColliders()]
+      : this.environment.getColliders();
 
-    // Move X & resolve solid X collisions (ground + platform blocks)
+    // Sub-stepped X & Y collision resolution
     this.x += this.vx * dt;
-    this.x = Math.max(0, Math.min(CONFIG.WORLD_WIDTH - this.width, this.x));
+    clampToWorldBounds(this, CONFIG.WORLD_WIDTH);
+    resolveHorizontalCollisions(this, colliders);
 
-    for (const s of surfaces) {
-      if (s.kind === 'ledge') continue;
-      if (this._overlaps(this.x, this.y, this.width, this.height, s)) {
-        if (this.vx > 0) {
-          this.x = s.x - this.width;
-          this.vx = 0;
-        } else if (this.vx < 0) {
-          this.x = s.x + s.width;
-          this.vx = 0;
-        }
-      }
-    }
-
-    // Move Y & resolve Y collisions (ledges act as one-way top surfaces)
     const previousBottom = this.y + this.height;
     this.y += this.vy * dt;
-    this.onGround = false;
+    const { onGround, hitHazard } = resolveVerticalCollisions(this, previousBottom, colliders);
+    this.onGround = onGround;
 
-    for (const s of surfaces) {
-      if (!this._overlaps(this.x, this.y, this.width, this.height, s)) continue;
-
-      if (s.kind === 'ledge') {
-        if (this.vy >= 0 && previousBottom <= s.y + 6) {
-          this.y = s.y - this.height;
-          this.vy = 0;
-          this.onGround = true;
-        }
-      } else if (this.vy > 0) {
-        this.y = s.y - this.height;
-        this.vy = 0;
-        this.onGround = true;
-      } else if (this.vy < 0) {
-        this.y = s.y + s.height;
-        this.vy = 0;
-      }
-    }
-
-    // Respawn if fallen into the magma fissure
-    if (this.y > CONFIG.WORLD_HEIGHT + 40) {
+    if (hitHazard || this.y > CONFIG.WORLD_HEIGHT + 40) {
       this.respawn();
     }
   }
@@ -166,7 +157,10 @@ export class Player {
 
     const isMoving = Math.abs(this.vx) > 20;
     const stride = isMoving && this.onGround ? Math.sin(this.animTime * 16) * 4 : 0;
-    const bob = isMoving && this.onGround ? Math.abs(Math.cos(this.animTime * 16)) * -2 : Math.sin(this.animTime * 3) * 1;
+    const bob =
+      isMoving && this.onGround
+        ? Math.abs(Math.cos(this.animTime * 16)) * -2
+        : Math.sin(this.animTime * 3) * 1;
     const stretchY = this.onGround ? 1 : this.vy < 0 ? 1.07 : 0.95;
     const stretchX = 1 / stretchY;
 
@@ -174,7 +168,6 @@ export class Player {
     ctx.translate(cx, bottomY);
     ctx.scale(this.facing * stretchX, stretchY);
 
-    // Subtle shadow on ground
     if (this.onGround) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
       ctx.beginPath();
@@ -205,7 +198,6 @@ export class Player {
     ctx.closePath();
     ctx.fill();
 
-    // Specular cloak rim
     ctx.strokeStyle = 'rgba(110, 231, 249, 0.5)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
@@ -229,14 +221,10 @@ export class Player {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Glowing cyan visor facing direction
+    // Glowing cyan visor
     ctx.fillStyle = '#6ee7f9';
     ctx.fillRect(2, -36, 6, 3);
 
     ctx.restore();
-  }
-
-  _overlaps(x, y, w, h, rect) {
-    return x < rect.x + rect.width && x + w > rect.x && y < rect.y + rect.height && y + h > rect.y;
   }
 }
