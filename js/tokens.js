@@ -12,20 +12,12 @@ export class TokenManager {
     this.time = 0;
     this.radius = 9;
 
-    this.initialSpawns = [
-      { id: 't1', x: 185, y: 462, phase: 0.0 },
-      { id: 't2', x: 300, y: 462, phase: 0.8 },
-      { id: 't3', x: 55, y: 362, phase: 1.4 },
-      { id: 't4', x: 285, y: 262, phase: 2.1 },
-      { id: 't5', x: 590, y: 525, phase: 0.5 },
-      { id: 't6', x: 560, y: 335, phase: 1.9 },
-      { id: 't7', x: 875, y: 435, phase: 2.7 },
-      { id: 't8', x: 950, y: 245, phase: 1.1 },
-      { id: 't9', x: 1185, y: 320, phase: 3.0 },
-      { id: 't10', x: 640, y: 182, phase: 0.3 },
-    ];
-
+    this.initialSpawns = [];
     this.tokens = [];
+  }
+
+  loadLevel(spawns) {
+    this.initialSpawns = spawns.map((s) => ({ ...s }));
     this.reset();
   }
 

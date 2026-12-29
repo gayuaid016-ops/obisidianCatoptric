@@ -98,6 +98,23 @@ export class CatoptricAssembly {
     this.impactPoints = [];
   }
 
+  loadLevel(catoptricConfig) {
+    this.emitter = { ...catoptricConfig.emitter };
+    this.reflectors = catoptricConfig.reflectors.map((r) => ({
+      ...r,
+      angleIndex: 0,
+      angle: r.presetAngles[0],
+      tilt: 0,
+      hitThisFrame: false,
+      lastBounce: null,
+    }));
+    this.receivers = catoptricConfig.receivers.map((rec) => new SolarReceiver(rec));
+    this.beamSegments = [];
+    this.impactPoints = [];
+    this.isAligned = false;
+    this.resonance = 0;
+  }
+
   get activatedReceiverCount() {
     let count = 0;
     for (const receiver of this.receivers) {

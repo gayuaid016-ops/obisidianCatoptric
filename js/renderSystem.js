@@ -103,6 +103,7 @@ export class RenderSystem {
    * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number, beamAligned?: boolean }} telemetry
    */
   _renderHud(ctx, telemetry) {
+    const levelText = `LVL ${telemetry.levelNumber ?? 1}`;
     const fpsText = `${telemetry.fps ?? 0} FPS`;
     const statusText = telemetry.isPaused ? 'PAUSED' : 'RUNNING';
     const tokenText = `SHARDS ${telemetry.tokensCollected ?? 0}/${telemetry.tokensTotal ?? 0}`;
@@ -112,16 +113,18 @@ export class RenderSystem {
       receiverText += ` (${Math.round(telemetry.chargingReceiver.charge * 100)}%)`;
     }
 
-    let windText = 'WIND: CALM';
-    if (telemetry.windState === 'warning') {
-      windText = telemetry.windDir > 0 ? 'WIND: RISING >>>' : 'WIND: <<< RISING';
-    } else if (telemetry.windState === 'gust') {
-      windText = telemetry.windDir > 0 ? 'WIND: GUST >>>' : 'WIND: <<< GUST';
+    let windText = telemetry.windEnabled ? 'WIND: CALM' : 'CALM TERRACE';
+    if (telemetry.windEnabled) {
+      if (telemetry.windState === 'warning') {
+        windText = telemetry.windDir > 0 ? 'WIND: RISING >>>' : 'WIND: <<< RISING';
+      } else if (telemetry.windState === 'gust') {
+        windText = telemetry.windDir > 0 ? 'WIND: GUST >>>' : 'WIND: <<< GUST';
+      }
     }
 
     ctx.save();
     ctx.fillStyle = 'rgba(8, 9, 12, 0.65)';
-    ctx.fillRect(16, 14, 590, 26);
+    ctx.fillRect(16, 14, 650, 26);
     ctx.strokeStyle = telemetry.puzzleSolved
       ? 'rgba(255, 179, 71, 0.8)'
       : telemetry.windState === 'gust'
@@ -130,13 +133,13 @@ export class RenderSystem {
           ? 'rgba(157, 124, 255, 0.6)'
           : 'rgba(110, 231, 249, 0.25)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(16.5, 14.5, 589, 25);
+    ctx.strokeRect(16.5, 14.5, 649, 25);
 
     ctx.fillStyle = 'rgba(230, 233, 240, 0.9)';
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      `${fpsText}  |  ${statusText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}`,
+      `${levelText}  |  ${fpsText}  |  ${statusText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}`,
       26,
       27
     );

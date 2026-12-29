@@ -9,6 +9,7 @@ const KEY_BINDINGS = {
   tiltDown: ['KeyG', 'PageDown'],
   reset: ['Backspace'],
   toggleBounds: ['KeyB'],
+  nextLevel: ['Enter'],
 };
 
 /**

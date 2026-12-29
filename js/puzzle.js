@@ -9,7 +9,13 @@ export class PuzzleManager {
     this.elapsedTime = 0;
     this.solveTime = null;
     this.isSolved = false;
+    this.requireShrine = true;
     this.conditions = [];
+  }
+
+  loadLevel(puzzleConfig) {
+    this.requireShrine = Boolean(puzzleConfig?.requireShrine);
+    this.reset();
   }
 
   reset() {
@@ -36,7 +42,7 @@ export class PuzzleManager {
 
     const receiversMet =
       state.totalReceivers > 0 && state.activatedReceivers >= state.totalReceivers;
-    const shrineMet = Boolean(state.shrineActivated);
+    const shrineMet = !this.requireShrine || Boolean(state.shrineActivated);
 
     this.conditions = [
       {
@@ -44,12 +50,14 @@ export class PuzzleManager {
         label: `Solar Receivers (${state.activatedReceivers}/${state.totalReceivers})`,
         met: receiversMet,
       },
-      {
+    ];
+    if (this.requireShrine) {
+      this.conditions.push({
         id: 'shrine',
         label: 'Attune Apex Shrine',
         met: shrineMet,
-      },
-    ];
+      });
+    }
 
     if (!this.isSolved && receiversMet && shrineMet) {
       this.isSolved = true;
@@ -63,7 +71,7 @@ export class PuzzleManager {
    */
   render(ctx) {
     this._renderObjectivesPanel(ctx);
-    if (this.isSolved) {
+    if (this.isSolved && this.requireShrine) {
       this._renderSolvedBanner(ctx);
     }
   }

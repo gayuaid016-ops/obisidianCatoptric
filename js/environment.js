@@ -10,31 +10,8 @@ export class QuarryEnvironment {
     this.height = CONFIG.WORLD_HEIGHT;
     this.time = 0;
 
-    // Static collision/visual geometry for the quarry
-    this.platforms = [
-      // Main stepped quarry floor (left & right terraces separated by a magma fissure)
-      { id: 'floor-left', x: 0, y: 630, width: 520, height: 90, kind: 'ground' },
-      { id: 'floor-right', x: 660, y: 610, width: 620, height: 110, kind: 'ground' },
-
-      // Quarry bridge / central obsidian slab over the fissure
-      { id: 'central-slab', x: 495, y: 555, width: 190, height: 28, kind: 'platform' },
-
-      // Mid-tier carved obsidian platforms
-      { id: 'plat-west-low', x: 140, y: 490, width: 210, height: 30, kind: 'platform' },
-      { id: 'plat-east-mid', x: 760, y: 465, width: 230, height: 30, kind: 'platform' },
-      { id: 'plat-center-high', x: 430, y: 365, width: 260, height: 32, kind: 'platform' },
-
-      // Upper quarry crown platform
-      { id: 'plat-apex', x: 540, y: 215, width: 200, height: 28, kind: 'platform' },
-
-      // Jutting volcanic glass ledges anchored to walls & columns
-      { id: 'ledge-west-wall-1', x: 0, y: 390, width: 115, height: 18, kind: 'ledge' },
-      { id: 'ledge-west-wall-2', x: 0, y: 255, width: 145, height: 18, kind: 'ledge' },
-      { id: 'ledge-west-high', x: 220, y: 290, width: 130, height: 18, kind: 'ledge' },
-      { id: 'ledge-east-wall-1', x: 1135, y: 500, width: 145, height: 18, kind: 'ledge' },
-      { id: 'ledge-east-wall-2', x: 1110, y: 350, width: 170, height: 18, kind: 'ledge' },
-      { id: 'ledge-east-high', x: 880, y: 275, width: 140, height: 18, kind: 'ledge' },
-    ];
+    this.platforms = [];
+    this.hasMagmaHazard = true;
 
     // Ambient floating ash/ember particles
     this.embers = Array.from({ length: 38 }, (_, i) => ({
@@ -49,6 +26,15 @@ export class QuarryEnvironment {
   }
 
   /**
+   * Load platforms and hazard configuration for the active level.
+   * @param {{ platforms: Array, hasMagmaHazard: boolean }} level
+   */
+  loadLevel(level) {
+    this.platforms = level.platforms.map((p) => ({ ...p }));
+    this.hasMagmaHazard = level.hasMagmaHazard;
+  }
+
+  /**
    * Return all solid surfaces (ground, platforms, ledges) for future physics/collision.
    */
   getSurfaces() {
@@ -59,12 +45,15 @@ export class QuarryEnvironment {
    * Return all environment collision boundaries including cliff walls and magma hazard.
    */
   getColliders() {
-    return [
+    const colliders = [
       ...this.platforms,
       { id: 'wall-left', x: 0, y: 0, width: 32, height: 630, kind: 'wall' },
       { id: 'wall-right', x: this.width - 32, y: 0, width: 32, height: 610, kind: 'wall' },
-      { id: 'magma-hazard', x: 520, y: 668, width: 140, height: 52, kind: 'hazard' },
     ];
+    if (this.hasMagmaHazard) {
+      colliders.push({ id: 'magma-hazard', x: 520, y: 668, width: 140, height: 52, kind: 'hazard' });
+    }
+    return colliders;
   }
 
   /**
@@ -93,7 +82,9 @@ export class QuarryEnvironment {
     this._renderBackdrop(ctx);
     this._renderDistantRidges(ctx);
     this._renderQuarryWalls(ctx);
-    this._renderMagmaFissure(ctx);
+    if (this.hasMagmaHazard) {
+      this._renderMagmaFissure(ctx);
+    }
     this._renderEmbers(ctx);
     this._renderSurfaces(ctx);
   }

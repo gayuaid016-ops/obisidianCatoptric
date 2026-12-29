@@ -8,37 +8,12 @@ export class InteractableManager {
     this.time = 0;
     this.activeTarget = null;
 
-    this.objects = [
-      {
-        id: 'mirror-west',
-        kind: 'mirror',
-        x: 340,
-        y: 630,
-        interactRadius: 56,
-        angles: [-Math.PI / 4, -Math.PI / 2, -Math.PI * 0.72],
-        angleIndex: 0,
-        label: '[E] Rotate Mirror',
-      },
-      {
-        id: 'mirror-east',
-        kind: 'mirror',
-        x: 920,
-        y: 610,
-        interactRadius: 56,
-        angles: [-Math.PI * 0.75, -Math.PI / 2, -Math.PI / 4],
-        angleIndex: 0,
-        label: '[E] Rotate Mirror',
-      },
-      {
-        id: 'shrine-apex',
-        kind: 'shrine',
-        x: 640,
-        y: 215,
-        interactRadius: 62,
-        activated: false,
-        label: '[E] Attune Shrine',
-      },
-    ];
+    this.objects = [];
+  }
+
+  loadLevel(objects) {
+    this.objects = objects.map((obj) => ({ ...obj }));
+    this.activeTarget = null;
   }
 
   isApexShrineActivated() {
