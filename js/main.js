@@ -29,6 +29,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Start Game button — immediately enters gameplay
   const startGame = () => {
+    game.renderSystem.resize();
     game.loadLevel(selectedLevel);
     game.gameState.startPlaying();
     overlay?.classList.add('hidden');
