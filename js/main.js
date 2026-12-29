@@ -10,16 +10,10 @@ window.addEventListener('DOMContentLoaded', () => {
   const game = new Game(canvas);
   game.init();
 
-  const overlay = document.getElementById('login-overlay');
-  const loginForm = document.getElementById('login-form');
-  const usernameInput = document.getElementById('username');
-  const passwordInput = document.getElementById('password');
-  const loginBtn = document.getElementById('login-btn');
-  const loginStatus = document.getElementById('login-status');
+  const overlay = document.getElementById('start-overlay');
   const startBtn = document.getElementById('start-btn');
   const levelCards = document.querySelectorAll('.level-card');
 
-  let isLoggedIn = false;
   let selectedLevel = 0;
 
   // Level selector cards
@@ -33,39 +27,13 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Login form submission
-  loginForm?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const user = usernameInput?.value.trim() ?? '';
-    const pass = passwordInput?.value.trim() ?? '';
-
-    if (!user || !pass) {
-      if (loginStatus) {
-        loginStatus.textContent = 'Please enter both Explorer ID and Access Key.';
-        loginStatus.className = 'status-text error';
-      }
-      return;
-    }
-
-    isLoggedIn = true;
-    if (loginStatus) {
-      loginStatus.textContent = `Welcome, ${user}. Select a level and press Start Game.`;
-      loginStatus.className = 'status-text success';
-    }
-    if (loginBtn) {
-      loginBtn.textContent = 'Logged In';
-      loginBtn.disabled = true;
-    }
-    if (startBtn) {
-      startBtn.disabled = false;
-    }
-  });
-
-  // Start Game button
-  startBtn?.addEventListener('click', () => {
-    if (!isLoggedIn) return;
+  // Start Game button — immediately enters gameplay
+  const startGame = () => {
     game.loadLevel(selectedLevel);
     game.gameState.startPlaying();
     overlay?.classList.add('hidden');
-  });
+    canvas.focus();
+  };
+
+  startBtn?.addEventListener('click', startGame);
 });

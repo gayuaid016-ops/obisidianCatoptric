@@ -10,26 +10,13 @@
   <main id="game-container">
     <canvas id="game-canvas" aria-label="Obsidian Catoptric Game Canvas"></canvas>
 
-    <section id="login-overlay" class="overlay" aria-label="Login and Level Select">
-      <div class="login-card">
+    <section id="start-overlay" class="overlay" aria-label="Start Menu and Level Select">
+      <div class="menu-card">
         <div class="card-header">
           <div class="prism-badge" aria-hidden="true"></div>
           <h1>OBSIDIAN CATOPTRIC</h1>
           <p class="subtitle">Volcanic Glass Quarry &amp; Optical Reflection Puzzle</p>
         </div>
-
-        <form id="login-form" class="login-form" novalidate>
-          <div class="field">
-            <label for="username">Explorer ID</label>
-            <input id="username" name="username" type="text" placeholder="Enter your name" autocomplete="username" required />
-          </div>
-          <div class="field">
-            <label for="password">Access Key</label>
-            <input id="password" name="password" type="password" placeholder="Enter password" autocomplete="current-password" required />
-          </div>
-          <button type="submit" id="login-btn" class="btn btn-primary">Login</button>
-          <p id="login-status" class="status-text" role="status"></p>
-        </form>
 
         <div class="levels-section">
           <h2>Select Level</h2>
@@ -47,7 +34,19 @@
           </div>
         </div>
 
-        <button type="button" id="start-btn" class="btn btn-start" disabled>Start Game</button>
+        <div class="instructions-section">
+          <h2>Instructions</h2>
+          <ul class="instructions-list">
+            <li><span>Move</span><kbd>A / D</kbd> or <kbd>&larr; / &rarr;</kbd></li>
+            <li><span>Jump</span><kbd>Space</kbd> / <kbd>W</kbd> / <kbd>&uarr;</kbd></li>
+            <li><span>Aim Reflector</span><kbd>Mouse Drag</kbd> / <kbd>Q / R</kbd></li>
+            <li><span>Tilt Dish</span><kbd>Scroll</kbd> / <kbd>T / G</kbd></li>
+            <li><span>Preset / Interact</span><kbd>E</kbd></li>
+            <li><span>Pause / Restart</span><kbd>P / Esc</kbd> &middot; <kbd>Backspace</kbd></li>
+          </ul>
+        </div>
+
+        <button type="button" id="start-btn" class="btn btn-start">Start Game</button>
       </div>
     </section>
   </main>
