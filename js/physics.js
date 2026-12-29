@@ -131,7 +131,8 @@ export function renderCollisionDebug(ctx, { terrain, objects, tokens, player }) 
   }
 
   for (const obj of objects) {
-    ctx.strokeStyle = 'rgba(110, 231, 249, 0.8)';
+    ctx.strokeStyle =
+      obj.kind === 'hazard' ? 'rgba(255, 90, 38, 0.9)' : 'rgba(110, 231, 249, 0.8)';
     ctx.strokeRect(obj.x + 0.5, obj.y + 0.5, obj.width - 1, obj.height - 1);
   }
 

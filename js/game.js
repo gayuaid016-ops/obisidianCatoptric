@@ -11,6 +11,7 @@ import { CatoptricAssembly } from './catoptric.js';
 import { SunbeamSystem } from './sunbeam.js';
 import { PuzzleManager } from './puzzle.js';
 import { WindSystem } from './wind.js';
+import { CleavagePlaneManager } from './cleavage.js';
 import { renderCollisionDebug } from './physics.js';
 
 /**
@@ -32,9 +33,11 @@ export class Game {
     this.environment = new QuarryEnvironment();
     this.interactables = new InteractableManager();
     this.catoptric = new CatoptricAssembly(this.environment);
-    this.player = new Player(this.input, this.environment, () =>
-      this.catoptric.getObjectColliders()
-    );
+    this.cleavage = new CleavagePlaneManager();
+    this.player = new Player(this.input, this.environment, () => [
+      ...this.catoptric.getObjectColliders(),
+      ...this.cleavage.getColliders(),
+    ]);
     this.tokens = new TokenManager();
     this.sunbeams = new SunbeamSystem();
     this.wind = new WindSystem();
@@ -58,10 +61,11 @@ export class Game {
       fixedUpdate: (dt) => {
         const bounds = this.player.getBounds();
         this.wind.update(dt);
+        this.cleavage.update(dt, bounds, this.player.onGround);
         this.tokens.update(
           dt,
           bounds,
-          this.environment.getSurfaces(),
+          [...this.environment.getSurfaces(), ...this.cleavage.getColliders()],
           this.wind.getWindForce()
         );
         this.interactables.update(dt, bounds, this.input);
@@ -81,6 +85,7 @@ export class Game {
           this.interactables.reset();
           this.tokens.reset();
           this.wind.reset();
+          this.cleavage.reset();
           this.puzzle.reset();
           this.player.respawn();
         }
@@ -96,6 +101,7 @@ export class Game {
 
     // Register render layers in back-to-front order
     this.renderSystem.addLayer(this.environment);
+    this.renderSystem.addLayer(this.cleavage);
     this.renderSystem.addLayer(this.sunbeams);
     this.renderSystem.addLayer(this.wind);
     this.renderSystem.addLayer(this.interactables);
@@ -114,7 +120,10 @@ export class Game {
         if (!this.showCollisionBounds) return;
         renderCollisionDebug(ctx, {
           terrain: this.environment.getColliders(),
-          objects: this.catoptric.getObjectColliders(),
+          objects: [
+            ...this.catoptric.getObjectColliders(),
+            ...this.cleavage.getColliders(),
+          ],
           tokens: this.tokens.tokens.map((t) => ({
             ...t,
             radius: this.tokens.radius + 6,
