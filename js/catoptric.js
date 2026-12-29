@@ -1,42 +1,10 @@
 import { CONFIG } from './config.js';
-
-/**
- * Ray-vs-AABB intersection helper.
- * Returns nearest hit distance t >= 0, or null if no hit.
- */
-function intersectRayAABB(ox, oy, dx, dy, rect) {
-  const invDx = dx !== 0 ? 1 / dx : Infinity;
-  const invDy = dy !== 0 ? 1 / dy : Infinity;
-
-  const t1 = (rect.x - ox) * invDx;
-  const t2 = (rect.x + rect.width - ox) * invDx;
-  const t3 = (rect.y - oy) * invDy;
-  const t4 = (rect.y + rect.height - oy) * invDy;
-
-  const tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4));
-  const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
-
-  if (tmax < 0 || tmin > tmax) return null;
-  return tmin >= 0 ? tmin : tmax;
-}
-
-/**
- * Ray-vs-circle intersection helper for parabolic reflector aperture & focal receiver.
- */
-function intersectRayCircle(ox, oy, dx, dy, cx, cy, r) {
-  const fx = ox - cx;
-  const fy = oy - cy;
-  const b = 2 * (fx * dx + fy * dy);
-  const c = fx * fx + fy * fy - r * r;
-  const disc = b * b - 4 * c;
-  if (disc < 0) return null;
-  const sqrtDisc = Math.sqrt(disc);
-  const t1 = (-b - sqrtDisc) / 2;
-  const t2 = (-b + sqrtDisc) / 2;
-  if (t1 > 2) return t1;
-  if (t2 > 2) return t2;
-  return null;
-}
+import {
+  Vec2,
+  intersectRayAABB,
+  intersectRayCircle,
+  intersectRayParabola,
+} from './optics.js';
 
 const ROTATE_SPEED = 1.65; // radians/sec via keyboard
 const TILT_SPEED = 0.9; // radians/sec via keyboard
@@ -226,47 +194,47 @@ export class CatoptricAssembly {
 
     for (const ref of this.reflectors) {
       ref.hitThisFrame = false;
+      ref.lastBounce = null;
     }
 
-    let ox = this.emitter.x;
-    let oy = this.emitter.pivotY;
-    let dx = Math.cos(this.emitter.angle);
-    let dy = Math.sin(this.emitter.angle);
+    let origin = Vec2.create(this.emitter.x, this.emitter.pivotY);
+    let dir = Vec2.fromAngle(this.emitter.angle);
 
     const surfaces = this.environment.getSurfaces();
-    const maxBounces = 5;
+    const maxBounces = 6;
     let lastReflectorId = null;
 
     for (let bounce = 0; bounce < maxBounces; bounce++) {
       let bestT = 1800;
       let hitKind = 'bounds';
       let hitRef = null;
+      let hitResult = null;
 
-      const worldHit = intersectRayAABB(ox, oy, dx, dy, {
+      const worldHit = intersectRayAABB(origin, dir, {
         x: 0,
         y: 0,
         width: CONFIG.WORLD_WIDTH,
         height: CONFIG.WORLD_HEIGHT,
       });
-      if (worldHit !== null && worldHit > 2 && worldHit < bestT) {
-        bestT = worldHit;
+      if (worldHit && worldHit.t < bestT) {
+        bestT = worldHit.t;
         hitKind = 'bounds';
+        hitResult = worldHit;
       }
 
       for (const s of surfaces) {
         if (s.kind === 'ledge') continue;
-        const t = intersectRayAABB(ox, oy, dx, dy, s);
-        if (t !== null && t > 2 && t < bestT) {
-          bestT = t;
+        const surfaceHit = intersectRayAABB(origin, dir, s);
+        if (surfaceHit && surfaceHit.t < bestT) {
+          bestT = surfaceHit.t;
           hitKind = 'surface';
+          hitResult = surfaceHit;
         }
       }
 
       const assemblyT = intersectRayCircle(
-        ox,
-        oy,
-        dx,
-        dy,
+        origin,
+        dir,
         this.assembly.x,
         this.assembly.coreY,
         this.assembly.radius
@@ -274,46 +242,64 @@ export class CatoptricAssembly {
       if (assemblyT !== null && assemblyT < bestT) {
         bestT = assemblyT;
         hitKind = 'assembly';
+        hitResult = {
+          t: assemblyT,
+          point: Vec2.add(origin, Vec2.scale(dir, assemblyT)),
+        };
       }
 
       for (const ref of this.reflectors) {
         if (ref.id === lastReflectorId) continue;
-        const refT = intersectRayCircle(ox, oy, dx, dy, ref.x, ref.pivotY, ref.aperture);
-        if (refT !== null && refT < bestT) {
-          bestT = refT;
+        const curvature = 0.015 + ref.tilt * 0.02;
+        const parabolaHit = intersectRayParabola(origin, dir, {
+          x: ref.x,
+          y: ref.pivotY,
+          angle: ref.angle + ref.tilt * 0.45,
+          aperture: ref.aperture,
+          curvature: Math.max(0.004, curvature),
+        });
+        if (parabolaHit && parabolaHit.t < bestT) {
+          bestT = parabolaHit.t;
           hitKind = 'reflector';
           hitRef = ref;
+          hitResult = parabolaHit;
         }
       }
 
-      const endX = hitKind === 'reflector' ? hitRef.x : ox + dx * bestT;
-      const endY = hitKind === 'reflector' ? hitRef.pivotY : oy + dy * bestT;
+      const endPoint = hitResult
+        ? hitResult.point
+        : Vec2.add(origin, Vec2.scale(dir, bestT));
 
-      this.beamSegments.push({ x1: ox, y1: oy, x2: endX, y2: endY });
-      this.impactPoints.push({ x: endX, y: endY, kind: hitKind });
+      this.beamSegments.push({
+        x1: origin.x,
+        y1: origin.y,
+        x2: endPoint.x,
+        y2: endPoint.y,
+      });
+      this.impactPoints.push({ x: endPoint.x, y: endPoint.y, kind: hitKind });
 
       if (hitKind === 'assembly') {
         this.isAligned = true;
         break;
       }
 
-      if (hitKind === 'reflector' && hitRef) {
+      if (hitKind === 'reflector' && hitRef && hitResult) {
         hitRef.hitThisFrame = true;
         lastReflectorId = hitRef.id;
 
-        const effectiveNormal = hitRef.angle + hitRef.tilt * 0.45;
-        const nx = Math.cos(effectiveNormal);
-        const ny = Math.sin(effectiveNormal);
-        const dot = dx * nx + dy * ny;
+        const normal = hitResult.normal;
+        const dot = Vec2.dot(dir, normal);
 
+        // Reflect only if incoming ray strikes the concave reflective front face
         if (dot < 0) {
-          dx = dx - 2 * dot * nx;
-          dy = dy - 2 * dot * ny;
-          const len = Math.hypot(dx, dy) || 1;
-          dx /= len;
-          dy /= len;
-          ox = hitRef.x;
-          oy = hitRef.pivotY;
+          const incidenceRad = Vec2.incidenceAngle(dir, normal);
+          hitRef.lastBounce = {
+            point: hitResult.point,
+            normal,
+            incidenceDeg: Math.round((incidenceRad * 180) / Math.PI),
+          };
+          dir = Vec2.reflect(dir, normal);
+          origin = hitResult.point;
           continue;
         }
       }
@@ -594,10 +580,24 @@ export class CatoptricAssembly {
   _renderPrompt(ctx, ref) {
     const rotDeg = Math.round((ref.angle * 180) / Math.PI);
     const tiltDeg = Math.round((ref.tilt * 180) / Math.PI);
-    const label = `ROT ${rotDeg}°  TILT ${tiltDeg}°  |  Drag/Q-R  Wheel/T-G  [E] Preset`;
+    const bounceInfo = ref.lastBounce ? `  θi=θr=${ref.lastBounce.incidenceDeg}°` : '';
+    const label = `ROT ${rotDeg}°  TILT ${tiltDeg}°${bounceInfo}  |  Drag/Q-R  Wheel/T-G  [E] Preset`;
     const y = ref.pivotY - 42;
 
     ctx.save();
+    // Draw exact surface normal vector at bounce point when focused
+    if (ref.lastBounce) {
+      const { point, normal } = ref.lastBounce;
+      ctx.strokeStyle = 'rgba(255, 179, 71, 0.75)';
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(point.x, point.y);
+      ctx.lineTo(point.x + normal.x * 34, point.y + normal.y * 34);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     const boxW = ctx.measureText(label).width + 16;
 
