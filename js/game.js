@@ -13,6 +13,7 @@ import { PuzzleManager } from './puzzle.js';
 import { WindSystem } from './wind.js';
 import { CleavagePlaneManager } from './cleavage.js';
 import { LEVELS, GuidedTutorial } from './levels.js';
+import { FeedbackSystem } from './feedback.js';
 import { renderCollisionDebug } from './physics.js';
 
 /**
@@ -44,8 +45,25 @@ export class Game {
     this.wind = new WindSystem();
     this.puzzle = new PuzzleManager();
     this.tutorial = new GuidedTutorial();
+    this.feedback = new FeedbackSystem();
     this.currentLevelIndex = 0;
+    this.bestTimes = {};
     this.showCollisionBounds = false;
+
+    this._prevTokens = 0;
+    this._prevReceivers = 0;
+    this._prevShrine = false;
+    this._prevSolved = false;
+    this._prevWindState = 'calm';
+
+    this.player.onHazardRespawn = (isHazard) => {
+      this.feedback.push(
+        isHazard ? 'SHATTER HAZARD HIT — RESPAWNING' : 'FELL INTO FISSURE — RESPAWNING',
+        'hazard',
+        2.0
+      );
+      this.feedback.triggerFlash('255, 90, 38', 0.32);
+    };
 
     this.loadLevel(0);
 
@@ -99,9 +117,15 @@ export class Game {
           tokensCollected: this.tokens.collectedCount,
           puzzleSolved: this.puzzle.isSolved,
         });
+        this._emitGameplayFeedback(level);
 
         if (this.input.wasJustPressed('toggleBounds')) {
           this.showCollisionBounds = !this.showCollisionBounds;
+          this.feedback.push(
+            this.showCollisionBounds ? 'COLLISION BOUNDS: SHOWN' : 'COLLISION BOUNDS: HIDDEN',
+            'info',
+            1.4
+          );
         }
         if (this.input.wasJustPressed('level1')) {
           this.loadLevel(0);
@@ -125,6 +149,7 @@ export class Game {
     this.updateSystem.addVariable(this.sunbeams);
     this.updateSystem.addVariable(this.animationSystem);
     this.updateSystem.addVariable(this.player);
+    this.updateSystem.addVariable(this.feedback);
 
     // Register render layers in back-to-front order
     this.renderSystem.addLayer(this.environment);
@@ -173,6 +198,7 @@ export class Game {
     });
     this.renderSystem.addLayer(this.puzzle);
     this.renderSystem.addLayer(this.tutorial);
+    this.renderSystem.addLayer(this.feedback);
 
     this.loop = new GameLoop({
       onFixedUpdate: (dt) => this.updateSystem.fixedUpdate(dt),
@@ -181,6 +207,10 @@ export class Game {
         const level = LEVELS[this.currentLevelIndex];
         this.renderSystem.render(alpha, {
           levelNumber: level.id,
+          totalLevels: LEVELS.length,
+          levelName: level.name,
+          elapsedTime: this.puzzle.solveTime ?? this.puzzle.elapsedTime,
+          bestTime: this.bestTimes[level.id] ?? null,
           fps: this.loop.fps,
           isPaused: this.loop.isPaused,
           tokensCollected: this.tokens.collectedCount,
@@ -220,6 +250,67 @@ export class Game {
     this.wind.reset();
     this.cleavage.loadLevel(level.cleavagePlanes || []);
     this.player.respawn();
+
+    this._prevTokens = 0;
+    this._prevReceivers = 0;
+    this._prevShrine = false;
+    this._prevSolved = false;
+    this._prevWindState = 'calm';
+
+    this.feedback.reset();
+    this.feedback.push(`${level.name.toUpperCase()} — ${level.subtitle}`, 'info', 2.8);
+  }
+
+  _emitGameplayFeedback(level) {
+    const tokensNow = this.tokens.collectedCount;
+    if (tokensNow > this._prevTokens) {
+      this.feedback.push(
+        `LIGHT SHARD COLLECTED (${tokensNow}/${this.tokens.totalCount})`,
+        'shard',
+        1.8
+      );
+      this._prevTokens = tokensNow;
+    }
+
+    const receiversNow = this.catoptric.activatedReceiverCount;
+    if (receiversNow > this._prevReceivers) {
+      this.feedback.push(
+        `SOLAR RECEIVER ACTIVATED (${receiversNow}/${this.catoptric.totalReceiverCount})`,
+        'success',
+        2.2
+      );
+      this.feedback.triggerFlash('110, 231, 249', 0.18);
+      this._prevReceivers = receiversNow;
+    }
+
+    const shrineNow = this.interactables.isApexShrineActivated();
+    if (shrineNow && !this._prevShrine) {
+      this.feedback.push('APEX RESONANCE SHRINE ATTUNED', 'success', 2.2);
+      this._prevShrine = true;
+    }
+
+    if (level.windEnabled && this.wind.state !== this._prevWindState) {
+      if (this.wind.state === 'warning') {
+        const dirLabel = this.wind.direction > 0 ? 'EASTWARD' : 'WESTWARD';
+        this.feedback.push(`WIND GUST RISING (${dirLabel})`, 'warning', 1.6);
+      }
+      this._prevWindState = this.wind.state;
+    }
+
+    if (this.puzzle.isSolved && !this._prevSolved) {
+      this._prevSolved = true;
+      const solveSec = this.puzzle.solveTime ?? this.puzzle.elapsedTime;
+      const prevBest = this.bestTimes[level.id];
+      if (prevBest == null || solveSec < prevBest) {
+        this.bestTimes[level.id] = solveSec;
+      }
+      this.feedback.push(
+        `LEVEL ${level.id} COMPLETE IN ${solveSec.toFixed(1)}s!`,
+        'success',
+        3.2
+      );
+      this.feedback.triggerFlash('255, 179, 71', 0.28);
+    }
   }
 
   /**

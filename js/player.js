@@ -37,6 +37,7 @@ export class Player {
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
     this.animTime = 0;
+    this.onHazardRespawn = null;
   }
 
   respawn() {
@@ -135,6 +136,9 @@ export class Player {
 
     if (hitHazard || this.y > CONFIG.WORLD_HEIGHT + 40) {
       this.respawn();
+      if (this.onHazardRespawn) {
+        this.onHazardRespawn(hitHazard);
+      }
     }
   }
 

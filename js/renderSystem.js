@@ -90,6 +90,7 @@ export class RenderSystem {
       layer.render(ctx, alpha);
     }
 
+    // Subtle level/telemetry/timer/instructions HUD overlay
     if (CONFIG.SHOW_DEBUG_HUD) {
       this._renderHud(ctx, telemetry);
     }
@@ -97,15 +98,28 @@ export class RenderSystem {
     ctx.restore();
   }
 
+  _formatTime(seconds = 0) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    const tenths = Math.floor((seconds * 10) % 10);
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+  }
+
   /**
-   * Subtle loop/token/catoptric HUD overlay in the top-left of the world.
+   * Subtle level indicator, timer, status, and controls HUD overlay.
    * @param {CanvasRenderingContext2D} ctx
-   * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number, beamAligned?: boolean }} telemetry
+   * @param {object} telemetry
    */
   _renderHud(ctx, telemetry) {
-    const levelText = `LVL ${telemetry.levelNumber ?? 1}`;
+    const levelNum = telemetry.levelNumber ?? 1;
+    const totalLevels = telemetry.totalLevels ?? 2;
+    const levelName = telemetry.levelName ?? `Level ${levelNum}`;
+    const timeText = `TIME ${this._formatTime(telemetry.elapsedTime ?? 0)}`;
+    const bestText =
+      telemetry.bestTime != null ? `  |  BEST ${this._formatTime(telemetry.bestTime)}` : '';
+
     const fpsText = `${telemetry.fps ?? 0} FPS`;
-    const statusText = telemetry.isPaused ? 'PAUSED' : 'RUNNING';
+    const statusText = telemetry.isPaused ? 'PAUSED' : 'ACTIVE';
     const tokenText = `SHARDS ${telemetry.tokensCollected ?? 0}/${telemetry.tokensTotal ?? 0}`;
 
     let receiverText = `RECEIVERS ${telemetry.receiversActivated ?? 0}/${telemetry.receiversTotal ?? 0}`;
@@ -123,33 +137,37 @@ export class RenderSystem {
     }
 
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 9, 12, 0.65)';
-    ctx.fillRect(16, 14, 650, 26);
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textBaseline = 'middle';
+
+    // Top-left primary status & timer bar
+    const primaryLine = `LVL ${levelNum}/${totalLevels}  |  ${timeText}${bestText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}  |  ${fpsText} (${statusText})`;
+    const primaryW = Math.max(520, ctx.measureText(primaryLine).width + 24);
+
+    ctx.fillStyle = 'rgba(8, 9, 12, 0.72)';
+    ctx.fillRect(16, 14, primaryW, 26);
     ctx.strokeStyle = telemetry.puzzleSolved
-      ? 'rgba(255, 179, 71, 0.8)'
+      ? 'rgba(255, 179, 71, 0.85)'
       : telemetry.windState === 'gust'
         ? 'rgba(190, 240, 255, 0.65)'
         : telemetry.beamAligned
           ? 'rgba(157, 124, 255, 0.6)'
-          : 'rgba(110, 231, 249, 0.25)';
+          : 'rgba(110, 231, 249, 0.28)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(16.5, 14.5, 649, 25);
+    ctx.strokeRect(16.5, 14.5, primaryW - 1, 25);
 
-    ctx.fillStyle = 'rgba(230, 233, 240, 0.9)';
-    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      `${levelText}  |  ${fpsText}  |  ${statusText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}`,
-      26,
-      27
-    );
+    ctx.fillStyle = 'rgba(230, 233, 240, 0.92)';
+    ctx.fillText(primaryLine, 26, 27);
 
-    // Subtle controls hint
-    ctx.fillStyle = 'rgba(230, 233, 240, 0.55)';
+    // Level name + controls instructions bar
+    ctx.fillStyle = 'rgba(110, 231, 249, 0.85)';
+    ctx.fillText(levelName.toUpperCase(), 18, 52);
+
+    ctx.fillStyle = 'rgba(230, 233, 240, 0.58)';
     ctx.fillText(
-      'Move: A/D  Jump: Space  Rotate/Tilt: Q/R, T/G or Mouse Drag/Wheel  Preset: E',
+      'Move: A/D  Jump: Space  Aim: Mouse Drag/Wheel or Q-R/T-G  Preset: E  Bounds: B  Reset: Backspace  Levels: 1/2',
       18,
-      54
+      68
     );
     ctx.restore();
   }
