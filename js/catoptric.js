@@ -2,9 +2,9 @@ import { CONFIG } from './config.js';
 import {
   Vec2,
   intersectRayAABB,
-  intersectRayCircle,
   intersectRayParabola,
 } from './optics.js';
+import { SolarReceiver } from './solarReceiver.js';
 
 const ROTATE_SPEED = 1.65; // radians/sec via keyboard
 const TILT_SPEED = 0.9; // radians/sec via keyboard
@@ -67,13 +67,14 @@ export class CatoptricAssembly {
       },
     ];
 
-    // Vitric-Edge Catoptric Focal Assembly on plat-center-high
-    this.assembly = {
+    // Dedicated Solar Receiver & beam activation logic on plat-center-high
+    this.solarReceiver = new SolarReceiver({
       x: 650,
       y: 365,
       coreY: 315,
-      radius: 22,
-    };
+      radius: 24,
+      chargeTime: 1.1,
+    });
 
     this.beamSegments = [];
     this.impactPoints = [];
@@ -182,6 +183,7 @@ export class CatoptricAssembly {
     }
 
     this._traceBeam();
+    this.solarReceiver.update(dt);
 
     const targetResonance = this.isAligned ? 1 : 0;
     this.resonance += (targetResonance - this.resonance) * Math.min(1, dt * 5);
@@ -191,6 +193,7 @@ export class CatoptricAssembly {
     this.beamSegments = [];
     this.impactPoints = [];
     this.isAligned = false;
+    this.solarReceiver.beginFrame();
 
     for (const ref of this.reflectors) {
       ref.hitThisFrame = false;
@@ -232,20 +235,11 @@ export class CatoptricAssembly {
         }
       }
 
-      const assemblyT = intersectRayCircle(
-        origin,
-        dir,
-        this.assembly.x,
-        this.assembly.coreY,
-        this.assembly.radius
-      );
-      if (assemblyT !== null && assemblyT < bestT) {
-        bestT = assemblyT;
+      const receiverHit = this.solarReceiver.detectBeam(origin, dir);
+      if (receiverHit && receiverHit.t < bestT) {
+        bestT = receiverHit.t;
         hitKind = 'assembly';
-        hitResult = {
-          t: assemblyT,
-          point: Vec2.add(origin, Vec2.scale(dir, assemblyT)),
-        };
+        hitResult = receiverHit;
       }
 
       for (const ref of this.reflectors) {
@@ -278,8 +272,9 @@ export class CatoptricAssembly {
       });
       this.impactPoints.push({ x: endPoint.x, y: endPoint.y, kind: hitKind });
 
-      if (hitKind === 'assembly') {
+      if (hitKind === 'assembly' && hitResult) {
         this.isAligned = true;
+        this.solarReceiver.registerHit(hitResult.point);
         break;
       }
 
@@ -313,7 +308,7 @@ export class CatoptricAssembly {
    */
   render(ctx) {
     this._renderEmitter(ctx);
-    this._renderAssembly(ctx);
+    this.solarReceiver.render(ctx);
     for (const ref of this.reflectors) {
       const isFocused =
         ref === this.draggedReflector ||

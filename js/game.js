@@ -87,6 +87,8 @@ export class Game {
           tokensCollected: this.tokens.collectedCount,
           tokensTotal: this.tokens.totalCount,
           beamAligned: this.catoptric.isAligned,
+          receiverCharge: this.catoptric.solarReceiver.charge,
+          receiverActivated: this.catoptric.solarReceiver.isActivated,
         }),
     });
 
