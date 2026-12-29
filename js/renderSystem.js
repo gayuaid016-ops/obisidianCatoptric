@@ -47,7 +47,7 @@ export class RenderSystem {
   /**
    * Render all registered layers into the aspect-fitted logical world.
    * @param {number} alpha - Interpolation factor [0..1].
-   * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number }} [telemetry]
+   * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number, beamAligned?: boolean }} [telemetry]
    */
   render(alpha, telemetry = {}) {
     const { ctx, width, height } = this;
@@ -79,30 +79,33 @@ export class RenderSystem {
   }
 
   /**
-   * Subtle loop/token/controls HUD overlay in the top-left of the world.
+   * Subtle loop/token/catoptric HUD overlay in the top-left of the world.
    * @param {CanvasRenderingContext2D} ctx
-   * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number }} telemetry
+   * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number, beamAligned?: boolean }} telemetry
    */
   _renderHud(ctx, telemetry) {
     const fpsText = `${telemetry.fps ?? 0} FPS`;
     const statusText = telemetry.isPaused ? 'PAUSED' : 'RUNNING';
     const tokenText = `SHARDS ${telemetry.tokensCollected ?? 0}/${telemetry.tokensTotal ?? 0}`;
+    const beamText = telemetry.beamAligned ? 'ASSEMBLY: ALIGNED' : 'ASSEMBLY: SEEKING';
 
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 9, 12, 0.62)';
-    ctx.fillRect(16, 14, 265, 26);
-    ctx.strokeStyle = 'rgba(110, 231, 249, 0.25)';
+    ctx.fillStyle = 'rgba(8, 9, 12, 0.65)';
+    ctx.fillRect(16, 14, 415, 26);
+    ctx.strokeStyle = telemetry.beamAligned
+      ? 'rgba(157, 124, 255, 0.6)'
+      : 'rgba(110, 231, 249, 0.25)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(16.5, 14.5, 264, 25);
+    ctx.strokeRect(16.5, 14.5, 414, 25);
 
-    ctx.fillStyle = 'rgba(230, 233, 240, 0.88)';
+    ctx.fillStyle = 'rgba(230, 233, 240, 0.9)';
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${fpsText}  |  ${statusText}  |  ${tokenText}`, 26, 27);
+    ctx.fillText(`${fpsText}  |  ${statusText}  |  ${tokenText}  |  ${beamText}`, 26, 27);
 
     // Subtle controls hint
     ctx.fillStyle = 'rgba(230, 233, 240, 0.55)';
-    ctx.fillText('Move: A/D or Arrows   Jump: Space/W   Interact: E', 18, 54);
+    ctx.fillText('Move: A/D or Arrows   Jump: Space/W   Interact/Aim: E', 18, 54);
     ctx.restore();
   }
 }

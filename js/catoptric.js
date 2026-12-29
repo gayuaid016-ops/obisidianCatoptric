@@ -1,0 +1,503 @@
+import { CONFIG } from './config.js';
+
+/**
+ * Ray-vs-AABB intersection helper.
+ * Returns nearest hit distance t >= 0, or null if no hit.
+ */
+function intersectRayAABB(ox, oy, dx, dy, rect) {
+  const invDx = dx !== 0 ? 1 / dx : Infinity;
+  const invDy = dy !== 0 ? 1 / dy : Infinity;
+
+  const t1 = (rect.x - ox) * invDx;
+  const t2 = (rect.x + rect.width - ox) * invDx;
+  const t3 = (rect.y - oy) * invDy;
+  const t4 = (rect.y + rect.height - oy) * invDy;
+
+  const tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4));
+  const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
+
+  if (tmax < 0 || tmin > tmax) return null;
+  return tmin >= 0 ? tmin : tmax;
+}
+
+/**
+ * Ray-vs-circle intersection helper for parabolic reflector aperture & focal receiver.
+ */
+function intersectRayCircle(ox, oy, dx, dy, cx, cy, r) {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - r * r;
+  const disc = b * b - 4 * c;
+  if (disc < 0) return null;
+  const sqrtDisc = Math.sqrt(disc);
+  const t1 = (-b - sqrtDisc) / 2;
+  const t2 = (-b + sqrtDisc) / 2;
+  if (t1 > 2) return t1;
+  if (t2 > 2) return t2;
+  return null;
+}
+
+/**
+ * Vitric-Edge Catoptric Assembly & Interactive Parabolic Reflectors.
+ * Traces a live optical beam from the quarry emitter through rotatable
+ * parabolic obsidian dishes into the focal Vitric-Edge Assembly.
+ */
+export class CatoptricAssembly {
+  /**
+   * @param {import('./environment.js').QuarryEnvironment} environment
+   */
+  constructor(environment) {
+    this.environment = environment;
+    this.time = 0;
+    this.isAligned = false;
+    this.resonance = 0; // 0..1 smooth charge when aligned
+    this.activeReflector = null;
+
+    // Primary vitric-edge emitter on the lower-west quarry terrace
+    this.emitter = {
+      x: 165,
+      y: 630,
+      pivotY: 602,
+      angle: Math.atan2(523 - 602, 545 - 165), // Aimed toward Parabolic Reflector A
+    };
+
+    // Interactive parabolic reflectors on quarry platforms
+    this.reflectors = [
+      {
+        id: 'parabolic-a',
+        x: 545,
+        y: 555,
+        pivotY: 523,
+        aperture: 24,
+        interactRadius: 62,
+        // Angles represent the dish normal; one preset aligns cleanly to Reflector B
+        presetAngles: [
+          -Math.PI * 0.48,
+          Math.atan2(433 - 523, 840 - 545) * 0.5 + Math.PI + Math.atan2(602 - 523, 165 - 545) * 0.5,
+          -Math.PI * 0.25,
+          -Math.PI * 0.72,
+        ],
+        angleIndex: 0,
+        hitThisFrame: false,
+      },
+      {
+        id: 'parabolic-b',
+        x: 840,
+        y: 465,
+        pivotY: 433,
+        aperture: 24,
+        interactRadius: 62,
+        presetAngles: [
+          -Math.PI * 0.65,
+          -Math.PI * 0.85,
+          Math.atan2(315 - 433, 650 - 840) * 0.5 + Math.atan2(523 - 433, 545 - 840) * 0.5,
+          -Math.PI * 0.42,
+        ],
+        angleIndex: 0,
+        hitThisFrame: false,
+      },
+    ];
+
+    // Normalize the calibrated reflection normal for Reflector A & B
+    // Normal n bisects incoming-reversed (-d_in) and outgoing (d_out)
+    this.reflectors[0].presetAngles[1] = this._computeBisectorNormal(
+      165, 602,
+      545, 523,
+      840, 433
+    );
+    this.reflectors[1].presetAngles[2] = this._computeBisectorNormal(
+      545, 523,
+      840, 433,
+      650, 315
+    );
+
+    // Vitric-Edge Catoptric Focal Assembly on plat-center-high
+    this.assembly = {
+      x: 650,
+      y: 365,
+      coreY: 315,
+      radius: 22,
+    };
+
+    // Computed ray segments for rendering
+    this.beamSegments = [];
+    this.impactPoints = [];
+  }
+
+  _computeBisectorNormal(inX, inY, hitX, hitY, outX, outY) {
+    const vInX = inX - hitX;
+    const vInY = inY - hitY;
+    const lenIn = Math.hypot(vInX, vInY) || 1;
+
+    const vOutX = outX - hitX;
+    const vOutY = outY - hitY;
+    const lenOut = Math.hypot(vOutX, vOutY) || 1;
+
+    const bx = vInX / lenIn + vOutX / lenOut;
+    const by = vInY / lenIn + vOutY / lenOut;
+    return Math.atan2(by, bx);
+  }
+
+  /**
+   * Handle player proximity & [E] rotation of parabolic reflectors,
+   * and trace the live catoptric beam path.
+   * @param {number} dt
+   * @param {{ cx: number, cy: number }} playerBounds
+   * @param {import('./input.js').InputManager} input
+   */
+  update(dt, playerBounds, input) {
+    this.time += dt;
+    this.activeReflector = null;
+
+    if (playerBounds) {
+      let closestDistSq = Infinity;
+      for (const ref of this.reflectors) {
+        const dx = playerBounds.cx - ref.x;
+        const dy = playerBounds.cy - ref.pivotY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= ref.interactRadius * ref.interactRadius && distSq < closestDistSq) {
+          closestDistSq = distSq;
+          this.activeReflector = ref;
+        }
+      }
+
+      if (this.activeReflector && input.wasJustPressed('interact')) {
+        this.activeReflector.angleIndex =
+          (this.activeReflector.angleIndex + 1) % this.activeReflector.presetAngles.length;
+      }
+    }
+
+    this._traceBeam();
+
+    const targetResonance = this.isAligned ? 1 : 0;
+    this.resonance += (targetResonance - this.resonance) * Math.min(1, dt * 5);
+  }
+
+  _traceBeam() {
+    this.beamSegments = [];
+    this.impactPoints = [];
+    this.isAligned = false;
+
+    for (const ref of this.reflectors) {
+      ref.hitThisFrame = false;
+    }
+
+    let ox = this.emitter.x;
+    let oy = this.emitter.pivotY;
+    let dx = Math.cos(this.emitter.angle);
+    let dy = Math.sin(this.emitter.angle);
+
+    const surfaces = this.environment.getSurfaces();
+    const maxBounces = 5;
+    let lastReflectorId = null;
+
+    for (let bounce = 0; bounce < maxBounces; bounce++) {
+      let bestT = 1800;
+      let hitKind = 'bounds';
+      let hitRef = null;
+
+      // 1. Test world bounds
+      const worldHit = intersectRayAABB(ox, oy, dx, dy, {
+        x: 0,
+        y: 0,
+        width: CONFIG.WORLD_WIDTH,
+        height: CONFIG.WORLD_HEIGHT,
+      });
+      if (worldHit !== null && worldHit > 2 && worldHit < bestT) {
+        bestT = worldHit;
+        hitKind = 'bounds';
+      }
+
+      // 2. Test solid quarry platforms (exclude thin ledges so beams pass cleanly)
+      for (const s of surfaces) {
+        if (s.kind === 'ledge') continue;
+        const t = intersectRayAABB(ox, oy, dx, dy, s);
+        if (t !== null && t > 2 && t < bestT) {
+          bestT = t;
+          hitKind = 'surface';
+        }
+      }
+
+      // 3. Test Vitric-Edge Catoptric Assembly receiver
+      const assemblyT = intersectRayCircle(
+        ox,
+        oy,
+        dx,
+        dy,
+        this.assembly.x,
+        this.assembly.coreY,
+        this.assembly.radius
+      );
+      if (assemblyT !== null && assemblyT < bestT) {
+        bestT = assemblyT;
+        hitKind = 'assembly';
+      }
+
+      // 4. Test Parabolic Reflectors
+      for (const ref of this.reflectors) {
+        if (ref.id === lastReflectorId) continue;
+        const refT = intersectRayCircle(ox, oy, dx, dy, ref.x, ref.pivotY, ref.aperture);
+        if (refT !== null && refT < bestT) {
+          bestT = refT;
+          hitKind = 'reflector';
+          hitRef = ref;
+        }
+      }
+
+      const endX = hitKind === 'reflector' ? hitRef.x : ox + dx * bestT;
+      const endY = hitKind === 'reflector' ? hitRef.pivotY : oy + dy * bestT;
+
+      this.beamSegments.push({ x1: ox, y1: oy, x2: endX, y2: endY });
+      this.impactPoints.push({ x: endX, y: endY, kind: hitKind });
+
+      if (hitKind === 'assembly') {
+        this.isAligned = true;
+        break;
+      }
+
+      if (hitKind === 'reflector' && hitRef) {
+        hitRef.hitThisFrame = true;
+        lastReflectorId = hitRef.id;
+
+        const normalAngle = hitRef.presetAngles[hitRef.angleIndex];
+        const nx = Math.cos(normalAngle);
+        const ny = Math.sin(normalAngle);
+        const dot = dx * nx + dy * ny;
+
+        // Reflect only if incoming ray strikes the concave front face of the parabolic dish
+        if (dot < 0) {
+          dx = dx - 2 * dot * nx;
+          dy = dy - 2 * dot * ny;
+          const len = Math.hypot(dx, dy) || 1;
+          dx /= len;
+          dy /= len;
+          ox = hitRef.x;
+          oy = hitRef.pivotY;
+          continue;
+        }
+      }
+
+      break;
+    }
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  render(ctx) {
+    this._renderEmitter(ctx);
+    this._renderAssembly(ctx);
+    for (const ref of this.reflectors) {
+      this._renderParabolicReflector(ctx, ref, ref === this.activeReflector);
+    }
+    this._renderBeams(ctx);
+
+    if (this.activeReflector) {
+      this._renderPrompt(ctx, this.activeReflector);
+    }
+  }
+
+  _renderEmitter(ctx) {
+    const { x, y, pivotY, angle } = this.emitter;
+    const pulse = 0.8 + 0.2 * Math.sin(this.time * 4);
+
+    ctx.save();
+    // Obsidian emitter housing
+    ctx.fillStyle = '#141928';
+    ctx.beginPath();
+    ctx.moveTo(x - 16, y);
+    ctx.lineTo(x + 16, y);
+    ctx.lineTo(x + 10, y - 28);
+    ctx.lineTo(x - 10, y - 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(110, 231, 249, 0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Vitric lens aperture
+    ctx.translate(x, pivotY);
+    ctx.rotate(angle);
+    ctx.fillStyle = `rgba(110, 231, 249, ${0.9 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, -Math.PI / 2, Math.PI / 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _renderParabolicReflector(ctx, ref, isHighlighted) {
+    const normalAngle = ref.presetAngles[ref.angleIndex];
+    const r = ref.aperture;
+
+    ctx.save();
+    // Pedestal mount
+    ctx.fillStyle = '#161b2a';
+    ctx.beginPath();
+    ctx.moveTo(ref.x - 14, ref.y);
+    ctx.lineTo(ref.x + 14, ref.y);
+    ctx.lineTo(ref.x + 7, ref.pivotY + 6);
+    ctx.lineTo(ref.x - 7, ref.pivotY + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isHighlighted ? '#6ee7f9' : 'rgba(110, 231, 249, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Parabolic obsidian-glass dish oriented along normalAngle
+    ctx.translate(ref.x, ref.pivotY);
+    ctx.rotate(normalAngle);
+
+    // Outer obsidian backing curve
+    ctx.strokeStyle = '#252d45';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, -r);
+    ctx.quadraticCurveTo(10, 0, -6, r);
+    ctx.stroke();
+
+    // Inner reflective vitric-edge parabolic mirror face
+    ctx.strokeStyle = ref.hitThisFrame ? '#ffffff' : isHighlighted ? '#6ee7f9' : 'rgba(110, 231, 249, 0.78)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-4, -r + 2);
+    ctx.quadraticCurveTo(9, 0, -4, r - 2);
+    ctx.stroke();
+
+    // Focal node indicator in front of dish
+    ctx.fillStyle = ref.hitThisFrame ? '#6ee7f9' : 'rgba(157, 124, 255, 0.65)';
+    ctx.beginPath();
+    ctx.arc(10, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  _renderAssembly(ctx) {
+    const { x, y, coreY, radius } = this.assembly;
+    const res = this.resonance;
+    const spin = this.time * (1.2 + res * 3.5);
+
+    ctx.save();
+
+    // Base plinth on plat-center-high
+    ctx.fillStyle = '#151a29';
+    ctx.beginPath();
+    ctx.moveTo(x - 28, y);
+    ctx.lineTo(x + 28, y);
+    ctx.lineTo(x + 18, y - 24);
+    ctx.lineTo(x - 18, y - 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = res > 0.2 ? '#9d7cff' : 'rgba(110, 231, 249, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Focal core & rotating vitric-edge rings
+    ctx.translate(x, coreY);
+
+    if (res > 0.02) {
+      const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, radius * 3.2);
+      aura.addColorStop(0, `rgba(255, 255, 255, ${0.45 * res})`);
+      aura.addColorStop(0.35, `rgba(110, 231, 249, ${0.38 * res})`);
+      aura.addColorStop(0.7, `rgba(157, 124, 255, ${0.22 * res})`);
+      aura.addColorStop(1, 'rgba(157, 124, 255, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Outer vitric octagon frame
+    ctx.save();
+    ctx.rotate(spin);
+    ctx.strokeStyle = res > 0.5 ? '#6ee7f9' : 'rgba(110, 231, 249, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const px = Math.cos(a) * radius;
+      const py = Math.sin(a) * radius;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    // Inner counter-rotating prism ring
+    ctx.save();
+    ctx.rotate(-spin * 1.4);
+    ctx.strokeStyle = res > 0.5 ? '#9d7cff' : 'rgba(157, 124, 255, 0.4)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(-radius * 0.52, -radius * 0.52, radius * 1.04, radius * 1.04);
+    ctx.restore();
+
+    // Central vitric crystal core
+    ctx.fillStyle = res > 0.5 ? '#ffffff' : 'rgba(110, 231, 249, 0.4)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5 + res * 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  _renderBeams(ctx) {
+    const pulse = 0.85 + 0.15 * Math.sin(this.time * 8);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    for (const seg of this.beamSegments) {
+      // Wide outer prism glow
+      ctx.strokeStyle = this.isAligned
+        ? `rgba(157, 124, 255, ${0.32 * pulse})`
+        : `rgba(110, 231, 249, ${0.24 * pulse})`;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+
+      // Crisp inner catoptric beam
+      ctx.strokeStyle = this.isAligned ? '#e0faff' : 'rgba(110, 231, 249, 0.92)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+    }
+
+    // Impact flares
+    for (const pt of this.impactPoints) {
+      ctx.fillStyle = pt.kind === 'assembly' ? '#ffffff' : 'rgba(110, 231, 249, 0.85)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.kind === 'assembly' ? 7 : 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  _renderPrompt(ctx, ref) {
+    const label = '[E] Aim Parabolic Dish';
+    const y = ref.pivotY - 38;
+
+    ctx.save();
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    const boxW = ctx.measureText(label).width + 16;
+
+    ctx.fillStyle = 'rgba(8, 9, 12, 0.84)';
+    ctx.fillRect(ref.x - boxW / 2, y - 11, boxW, 22);
+    ctx.strokeStyle = 'rgba(110, 231, 249, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ref.x - boxW / 2 + 0.5, y - 10.5, boxW - 1, 21);
+
+    ctx.fillStyle = '#e6e9f0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, ref.x, y);
+    ctx.restore();
+  }
+}

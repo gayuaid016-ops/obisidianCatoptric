@@ -7,10 +7,12 @@ import { InputManager } from './input.js';
 import { Player } from './player.js';
 import { TokenManager } from './tokens.js';
 import { InteractableManager } from './interactables.js';
+import { CatoptricAssembly } from './catoptric.js';
 
 /**
  * Core game orchestrator wiring the loop, update system,
- * rendering system, animation system, player, tokens, and interactables.
+ * rendering system, animation system, player, tokens, interactables,
+ * and the vitric-edge catoptric assembly.
  */
 export class Game {
   /**
@@ -27,6 +29,7 @@ export class Game {
     this.player = new Player(this.input, this.environment);
     this.tokens = new TokenManager();
     this.interactables = new InteractableManager();
+    this.catoptric = new CatoptricAssembly(this.environment);
 
     // Animated catoptric prism beacons placed across quarry platforms
     this.prisms = [
@@ -46,6 +49,7 @@ export class Game {
         const bounds = this.player.getBounds();
         this.tokens.update(dt, bounds);
         this.interactables.update(dt, bounds, this.input);
+        this.catoptric.update(dt, bounds, this.input);
         this.input.endFrame();
       },
     });
@@ -58,6 +62,7 @@ export class Game {
     // Register render layers in back-to-front order
     this.renderSystem.addLayer(this.environment);
     this.renderSystem.addLayer(this.interactables);
+    this.renderSystem.addLayer(this.catoptric);
     this.renderSystem.addLayer(this.tokens);
     this.renderSystem.addLayer({
       render: (ctx) => {
@@ -77,6 +82,7 @@ export class Game {
           isPaused: this.loop.isPaused,
           tokensCollected: this.tokens.collectedCount,
           tokensTotal: this.tokens.totalCount,
+          beamAligned: this.catoptric.isAligned,
         }),
     });
 
