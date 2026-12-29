@@ -8,6 +8,7 @@ import { Player } from './player.js';
 import { TokenManager } from './tokens.js';
 import { InteractableManager } from './interactables.js';
 import { CatoptricAssembly } from './catoptric.js';
+import { SunbeamSystem } from './sunbeam.js';
 
 /**
  * Core game orchestrator wiring the loop, update system,
@@ -30,6 +31,7 @@ export class Game {
     this.tokens = new TokenManager();
     this.interactables = new InteractableManager();
     this.catoptric = new CatoptricAssembly(this.environment);
+    this.sunbeams = new SunbeamSystem();
 
     // Animated catoptric prism beacons placed across quarry platforms
     this.prisms = [
@@ -56,11 +58,13 @@ export class Game {
 
     // Variable-timestep visual updates
     this.updateSystem.addVariable(this.environment);
+    this.updateSystem.addVariable(this.sunbeams);
     this.updateSystem.addVariable(this.animationSystem);
     this.updateSystem.addVariable(this.player);
 
     // Register render layers in back-to-front order
     this.renderSystem.addLayer(this.environment);
+    this.renderSystem.addLayer(this.sunbeams);
     this.renderSystem.addLayer(this.interactables);
     this.renderSystem.addLayer(this.catoptric);
     this.renderSystem.addLayer(this.tokens);

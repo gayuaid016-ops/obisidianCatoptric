@@ -509,31 +509,83 @@ export class CatoptricAssembly {
     const pulse = 0.85 + 0.15 * Math.sin(this.time * 8);
 
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
 
-    for (const seg of this.beamSegments) {
+    for (let i = 0; i < this.beamSegments.length; i++) {
+      const seg = this.beamSegments[i];
+      const dx = seg.x2 - seg.x1;
+      const dy = seg.y2 - seg.y1;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 1) continue;
+
+      // 1. Wide atmospheric bloom halo
       ctx.strokeStyle = this.isAligned
-        ? `rgba(157, 124, 255, ${0.32 * pulse})`
-        : `rgba(110, 231, 249, ${0.24 * pulse})`;
-      ctx.lineWidth = 9;
+        ? `rgba(157, 124, 255, ${0.26 * pulse})`
+        : `rgba(110, 231, 249, ${0.18 * pulse})`;
+      ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
 
-      ctx.strokeStyle = this.isAligned ? '#e0faff' : 'rgba(110, 231, 249, 0.92)';
-      ctx.lineWidth = 2.4;
+      // 2. Mid prismatic dispersion sheath
+      const sheathGrad = ctx.createLinearGradient(seg.x1, seg.y1, seg.x2, seg.y2);
+      sheathGrad.addColorStop(0, `rgba(110, 231, 249, ${0.55 * pulse})`);
+      sheathGrad.addColorStop(1, `rgba(157, 124, 255, ${0.42 * pulse})`);
+      ctx.strokeStyle = sheathGrad;
+      ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
+
+      // 3. Razor-sharp white-hot core ray
+      ctx.strokeStyle = this.isAligned ? '#ffffff' : 'rgba(230, 252, 255, 0.95)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+
+      // 4. Traveling photon wave packets showing ray propagation direction
+      const packetSpacing = 90;
+      const travelOffset = (this.time * 240) % packetSpacing;
+      for (let dist = travelOffset; dist < segLen; dist += packetSpacing) {
+        const t = dist / segLen;
+        const px = seg.x1 + dx * t;
+        const py = seg.y1 + dy * t;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
+    // Specular caustic flares at bounce & termination points
     for (const pt of this.impactPoints) {
-      ctx.fillStyle = pt.kind === 'assembly' ? '#ffffff' : 'rgba(110, 231, 249, 0.85)';
+      const flareR = pt.kind === 'assembly' ? 22 : pt.kind === 'reflector' ? 14 : 10;
+      const flareGrad = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, flareR);
+      flareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      flareGrad.addColorStop(0.4, 'rgba(110, 231, 249, 0.55)');
+      flareGrad.addColorStop(1, 'rgba(157, 124, 255, 0)');
+      ctx.fillStyle = flareGrad;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.kind === 'assembly' ? 7 : 4.5, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, flareR, 0, Math.PI * 2);
       ctx.fill();
+
+      // Cross-star glint on assembly lock or reflector bounce
+      if (pt.kind === 'assembly' || pt.kind === 'reflector') {
+        const arm = pt.kind === 'assembly' ? 16 * pulse : 9;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pt.x - arm, pt.y);
+        ctx.lineTo(pt.x + arm, pt.y);
+        ctx.moveTo(pt.x, pt.y - arm);
+        ctx.lineTo(pt.x, pt.y + arm);
+        ctx.stroke();
+      }
     }
 
     ctx.restore();
