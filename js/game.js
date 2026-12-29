@@ -10,6 +10,7 @@ import { InteractableManager } from './interactables.js';
 import { CatoptricAssembly } from './catoptric.js';
 import { SunbeamSystem } from './sunbeam.js';
 import { PuzzleManager } from './puzzle.js';
+import { WindSystem } from './wind.js';
 import { renderCollisionDebug } from './physics.js';
 
 /**
@@ -36,6 +37,7 @@ export class Game {
     );
     this.tokens = new TokenManager();
     this.sunbeams = new SunbeamSystem();
+    this.wind = new WindSystem();
     this.puzzle = new PuzzleManager();
     this.showCollisionBounds = false;
 
@@ -55,7 +57,13 @@ export class Game {
     this.updateSystem.addFixed({
       fixedUpdate: (dt) => {
         const bounds = this.player.getBounds();
-        this.tokens.update(dt, bounds);
+        this.wind.update(dt);
+        this.tokens.update(
+          dt,
+          bounds,
+          this.environment.getSurfaces(),
+          this.wind.getWindForce()
+        );
         this.interactables.update(dt, bounds, this.input);
         this.catoptric.update(dt, bounds, this.input);
         this.puzzle.update(dt, {
@@ -71,6 +79,8 @@ export class Game {
         if (this.input.wasJustPressed('reset')) {
           this.catoptric.reset();
           this.interactables.reset();
+          this.tokens.reset();
+          this.wind.reset();
           this.puzzle.reset();
           this.player.respawn();
         }
@@ -87,6 +97,7 @@ export class Game {
     // Register render layers in back-to-front order
     this.renderSystem.addLayer(this.environment);
     this.renderSystem.addLayer(this.sunbeams);
+    this.renderSystem.addLayer(this.wind);
     this.renderSystem.addLayer(this.interactables);
     this.renderSystem.addLayer(this.catoptric);
     this.renderSystem.addLayer(this.tokens);
@@ -127,6 +138,8 @@ export class Game {
           receiversActivated: this.catoptric.activatedReceiverCount,
           receiversTotal: this.catoptric.totalReceiverCount,
           chargingReceiver: this.catoptric.activeChargingReceiver,
+          windState: this.wind.state,
+          windDir: this.wind.direction,
           puzzleSolved: this.puzzle.isSolved,
         }),
     });

@@ -112,21 +112,34 @@ export class RenderSystem {
       receiverText += ` (${Math.round(telemetry.chargingReceiver.charge * 100)}%)`;
     }
 
+    let windText = 'WIND: CALM';
+    if (telemetry.windState === 'warning') {
+      windText = telemetry.windDir > 0 ? 'WIND: RISING >>>' : 'WIND: <<< RISING';
+    } else if (telemetry.windState === 'gust') {
+      windText = telemetry.windDir > 0 ? 'WIND: GUST >>>' : 'WIND: <<< GUST';
+    }
+
     ctx.save();
     ctx.fillStyle = 'rgba(8, 9, 12, 0.65)';
-    ctx.fillRect(16, 14, 465, 26);
+    ctx.fillRect(16, 14, 590, 26);
     ctx.strokeStyle = telemetry.puzzleSolved
       ? 'rgba(255, 179, 71, 0.8)'
-      : telemetry.beamAligned
-        ? 'rgba(157, 124, 255, 0.6)'
-        : 'rgba(110, 231, 249, 0.25)';
+      : telemetry.windState === 'gust'
+        ? 'rgba(190, 240, 255, 0.65)'
+        : telemetry.beamAligned
+          ? 'rgba(157, 124, 255, 0.6)'
+          : 'rgba(110, 231, 249, 0.25)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(16.5, 14.5, 464, 25);
+    ctx.strokeRect(16.5, 14.5, 589, 25);
 
     ctx.fillStyle = 'rgba(230, 233, 240, 0.9)';
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${fpsText}  |  ${statusText}  |  ${tokenText}  |  ${receiverText}`, 26, 27);
+    ctx.fillText(
+      `${fpsText}  |  ${statusText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}`,
+      26,
+      27
+    );
 
     // Subtle controls hint
     ctx.fillStyle = 'rgba(230, 233, 240, 0.55)';
