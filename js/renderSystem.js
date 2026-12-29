@@ -18,6 +18,9 @@ export class RenderSystem {
     this.width = 0;
     this.height = 0;
     this.dpr = 1;
+    this.scale = 1;
+    this.offsetX = 0;
+    this.offsetY = 0;
     this.layers = [];
   }
 
@@ -42,6 +45,26 @@ export class RenderSystem {
     this.canvas.height = Math.floor(this.height * this.dpr);
 
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    this.scale = Math.min(this.width / CONFIG.WORLD_WIDTH, this.height / CONFIG.WORLD_HEIGHT);
+    this.offsetX = (this.width - CONFIG.WORLD_WIDTH * this.scale) / 2;
+    this.offsetY = (this.height - CONFIG.WORLD_HEIGHT * this.scale) / 2;
+  }
+
+  /**
+   * Convert browser client coordinates into logical 1280x720 world coordinates.
+   * @param {number} clientX
+   * @param {number} clientY
+   * @returns {{ x: number, y: number }}
+   */
+  screenToWorld(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const localX = clientX - rect.left;
+    const localY = clientY - rect.top;
+    return {
+      x: (localX - this.offsetX) / (this.scale || 1),
+      y: (localY - this.offsetY) / (this.scale || 1),
+    };
   }
 
   /**
@@ -50,14 +73,10 @@ export class RenderSystem {
    * @param {{ fps?: number, isPaused?: boolean, tokensCollected?: number, tokensTotal?: number, beamAligned?: boolean }} [telemetry]
    */
   render(alpha, telemetry = {}) {
-    const { ctx, width, height } = this;
+    const { ctx, width, height, scale, offsetX, offsetY } = this;
 
     ctx.fillStyle = CONFIG.BACKGROUND_COLOR;
     ctx.fillRect(0, 0, width, height);
-
-    const scale = Math.min(width / CONFIG.WORLD_WIDTH, height / CONFIG.WORLD_HEIGHT);
-    const offsetX = (width - CONFIG.WORLD_WIDTH * scale) / 2;
-    const offsetY = (height - CONFIG.WORLD_HEIGHT * scale) / 2;
 
     ctx.save();
     ctx.translate(offsetX, offsetY);
@@ -105,7 +124,11 @@ export class RenderSystem {
 
     // Subtle controls hint
     ctx.fillStyle = 'rgba(230, 233, 240, 0.55)';
-    ctx.fillText('Move: A/D or Arrows   Jump: Space/W   Interact/Aim: E', 18, 54);
+    ctx.fillText(
+      'Move: A/D  Jump: Space  Rotate/Tilt: Q/R, T/G or Mouse Drag/Wheel  Preset: E',
+      18,
+      54
+    );
     ctx.restore();
   }
 }

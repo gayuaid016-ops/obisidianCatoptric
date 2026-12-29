@@ -21,9 +21,9 @@ export class Game {
   constructor(canvas) {
     this.canvas = canvas;
 
-    this.input = new InputManager();
-    this.updateSystem = new UpdateSystem();
     this.renderSystem = new RenderSystem(canvas);
+    this.input = new InputManager(canvas, (cx, cy) => this.renderSystem.screenToWorld(cx, cy));
+    this.updateSystem = new UpdateSystem();
     this.animationSystem = new AnimationSystem();
     this.environment = new QuarryEnvironment();
     this.player = new Player(this.input, this.environment);

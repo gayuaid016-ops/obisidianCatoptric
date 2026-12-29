@@ -38,10 +38,13 @@ function intersectRayCircle(ox, oy, dx, dy, cx, cy, r) {
   return null;
 }
 
+const ROTATE_SPEED = 1.65; // radians/sec via keyboard
+const TILT_SPEED = 0.9; // radians/sec via keyboard
+const MAX_TILT = 0.35; // +/- ~20 deg focal tilt
+
 /**
  * Vitric-Edge Catoptric Assembly & Interactive Parabolic Reflectors.
- * Traces a live optical beam from the quarry emitter through rotatable
- * parabolic obsidian dishes into the focal Vitric-Edge Assembly.
+ * Supports keyboard rotation/tilt (Q/R, T/G, E preset) and mouse drag/wheel aiming.
  */
 export class CatoptricAssembly {
   /**
@@ -51,18 +54,22 @@ export class CatoptricAssembly {
     this.environment = environment;
     this.time = 0;
     this.isAligned = false;
-    this.resonance = 0; // 0..1 smooth charge when aligned
+    this.resonance = 0;
     this.activeReflector = null;
+    this.hoveredReflector = null;
+    this.draggedReflector = null;
 
     // Primary vitric-edge emitter on the lower-west quarry terrace
     this.emitter = {
       x: 165,
       y: 630,
       pivotY: 602,
-      angle: Math.atan2(523 - 602, 545 - 165), // Aimed toward Parabolic Reflector A
+      angle: Math.atan2(523 - 602, 545 - 165),
     };
 
-    // Interactive parabolic reflectors on quarry platforms
+    const calibratedA = this._computeBisectorNormal(165, 602, 545, 523, 840, 433);
+    const calibratedB = this._computeBisectorNormal(545, 523, 840, 433, 650, 315);
+
     this.reflectors = [
       {
         id: 'parabolic-a',
@@ -70,15 +77,11 @@ export class CatoptricAssembly {
         y: 555,
         pivotY: 523,
         aperture: 24,
-        interactRadius: 62,
-        // Angles represent the dish normal; one preset aligns cleanly to Reflector B
-        presetAngles: [
-          -Math.PI * 0.48,
-          Math.atan2(433 - 523, 840 - 545) * 0.5 + Math.PI + Math.atan2(602 - 523, 165 - 545) * 0.5,
-          -Math.PI * 0.25,
-          -Math.PI * 0.72,
-        ],
+        interactRadius: 64,
+        presetAngles: [-Math.PI * 0.48, calibratedA, -Math.PI * 0.25, -Math.PI * 0.72],
         angleIndex: 0,
+        angle: -Math.PI * 0.48,
+        tilt: 0,
         hitThisFrame: false,
       },
       {
@@ -87,30 +90,14 @@ export class CatoptricAssembly {
         y: 465,
         pivotY: 433,
         aperture: 24,
-        interactRadius: 62,
-        presetAngles: [
-          -Math.PI * 0.65,
-          -Math.PI * 0.85,
-          Math.atan2(315 - 433, 650 - 840) * 0.5 + Math.atan2(523 - 433, 545 - 840) * 0.5,
-          -Math.PI * 0.42,
-        ],
+        interactRadius: 64,
+        presetAngles: [-Math.PI * 0.65, -Math.PI * 0.85, calibratedB, -Math.PI * 0.42],
         angleIndex: 0,
+        angle: -Math.PI * 0.65,
+        tilt: 0,
         hitThisFrame: false,
       },
     ];
-
-    // Normalize the calibrated reflection normal for Reflector A & B
-    // Normal n bisects incoming-reversed (-d_in) and outgoing (d_out)
-    this.reflectors[0].presetAngles[1] = this._computeBisectorNormal(
-      165, 602,
-      545, 523,
-      840, 433
-    );
-    this.reflectors[1].presetAngles[2] = this._computeBisectorNormal(
-      545, 523,
-      840, 433,
-      650, 315
-    );
 
     // Vitric-Edge Catoptric Focal Assembly on plat-center-high
     this.assembly = {
@@ -120,7 +107,6 @@ export class CatoptricAssembly {
       radius: 22,
     };
 
-    // Computed ray segments for rendering
     this.beamSegments = [];
     this.impactPoints = [];
   }
@@ -140,8 +126,7 @@ export class CatoptricAssembly {
   }
 
   /**
-   * Handle player proximity & [E] rotation of parabolic reflectors,
-   * and trace the live catoptric beam path.
+   * Handle keyboard + mouse rotation and tilt controls, then trace the live optical beam.
    * @param {number} dt
    * @param {{ cx: number, cy: number }} playerBounds
    * @param {import('./input.js').InputManager} input
@@ -149,7 +134,9 @@ export class CatoptricAssembly {
   update(dt, playerBounds, input) {
     this.time += dt;
     this.activeReflector = null;
+    this.hoveredReflector = null;
 
+    // 1. Detect player proximity for keyboard controls
     if (playerBounds) {
       let closestDistSq = Infinity;
       for (const ref of this.reflectors) {
@@ -161,10 +148,68 @@ export class CatoptricAssembly {
           this.activeReflector = ref;
         }
       }
+    }
 
-      if (this.activeReflector && input.wasJustPressed('interact')) {
-        this.activeReflector.angleIndex =
-          (this.activeReflector.angleIndex + 1) % this.activeReflector.presetAngles.length;
+    // 2. Detect mouse hover & drag for pointer controls
+    if (input) {
+      const mx = input.mouseWorld.x;
+      const my = input.mouseWorld.y;
+
+      for (const ref of this.reflectors) {
+        const dx = mx - ref.x;
+        const dy = my - ref.pivotY;
+        if (dx * dx + dy * dy <= (ref.aperture + 16) ** 2) {
+          this.hoveredReflector = ref;
+          break;
+        }
+      }
+
+      if (input.mouseJustPressed && this.hoveredReflector) {
+        this.draggedReflector = this.hoveredReflector;
+      }
+      if (input.mouseJustReleased || !input.mouseDown) {
+        this.draggedReflector = null;
+      }
+
+      // Mouse drag rotation
+      if (this.draggedReflector) {
+        const dx = mx - this.draggedReflector.x;
+        const dy = my - this.draggedReflector.pivotY;
+        if (dx * dx + dy * dy > 16) {
+          this.draggedReflector.angle = Math.atan2(dy, dx);
+        }
+      }
+
+      // Mouse wheel tilt (on dragged, hovered, or nearby reflector)
+      const wheelTarget = this.draggedReflector || this.hoveredReflector || this.activeReflector;
+      if (wheelTarget && input.wheelDelta !== 0) {
+        wheelTarget.tilt = Math.max(
+          -MAX_TILT,
+          Math.min(MAX_TILT, wheelTarget.tilt - input.wheelDelta * 0.05)
+        );
+      }
+
+      // Keyboard controls on nearby reflector (or hovered reflector)
+      const keyTarget = this.activeReflector || this.hoveredReflector;
+      if (keyTarget) {
+        if (input.wasJustPressed('interact')) {
+          keyTarget.angleIndex = (keyTarget.angleIndex + 1) % keyTarget.presetAngles.length;
+          keyTarget.angle = keyTarget.presetAngles[keyTarget.angleIndex];
+          keyTarget.tilt = 0;
+        }
+
+        const rotDir = (input.isDown('rotateCW') ? 1 : 0) - (input.isDown('rotateCCW') ? 1 : 0);
+        if (rotDir !== 0) {
+          keyTarget.angle += rotDir * ROTATE_SPEED * dt;
+        }
+
+        const tiltDir = (input.isDown('tiltUp') ? 1 : 0) - (input.isDown('tiltDown') ? 1 : 0);
+        if (tiltDir !== 0) {
+          keyTarget.tilt = Math.max(
+            -MAX_TILT,
+            Math.min(MAX_TILT, keyTarget.tilt + tiltDir * TILT_SPEED * dt)
+          );
+        }
       }
     }
 
@@ -197,7 +242,6 @@ export class CatoptricAssembly {
       let hitKind = 'bounds';
       let hitRef = null;
 
-      // 1. Test world bounds
       const worldHit = intersectRayAABB(ox, oy, dx, dy, {
         x: 0,
         y: 0,
@@ -209,7 +253,6 @@ export class CatoptricAssembly {
         hitKind = 'bounds';
       }
 
-      // 2. Test solid quarry platforms (exclude thin ledges so beams pass cleanly)
       for (const s of surfaces) {
         if (s.kind === 'ledge') continue;
         const t = intersectRayAABB(ox, oy, dx, dy, s);
@@ -219,7 +262,6 @@ export class CatoptricAssembly {
         }
       }
 
-      // 3. Test Vitric-Edge Catoptric Assembly receiver
       const assemblyT = intersectRayCircle(
         ox,
         oy,
@@ -234,7 +276,6 @@ export class CatoptricAssembly {
         hitKind = 'assembly';
       }
 
-      // 4. Test Parabolic Reflectors
       for (const ref of this.reflectors) {
         if (ref.id === lastReflectorId) continue;
         const refT = intersectRayCircle(ox, oy, dx, dy, ref.x, ref.pivotY, ref.aperture);
@@ -260,12 +301,11 @@ export class CatoptricAssembly {
         hitRef.hitThisFrame = true;
         lastReflectorId = hitRef.id;
 
-        const normalAngle = hitRef.presetAngles[hitRef.angleIndex];
-        const nx = Math.cos(normalAngle);
-        const ny = Math.sin(normalAngle);
+        const effectiveNormal = hitRef.angle + hitRef.tilt * 0.45;
+        const nx = Math.cos(effectiveNormal);
+        const ny = Math.sin(effectiveNormal);
         const dot = dx * nx + dy * ny;
 
-        // Reflect only if incoming ray strikes the concave front face of the parabolic dish
         if (dot < 0) {
           dx = dx - 2 * dot * nx;
           dy = dy - 2 * dot * ny;
@@ -289,12 +329,17 @@ export class CatoptricAssembly {
     this._renderEmitter(ctx);
     this._renderAssembly(ctx);
     for (const ref of this.reflectors) {
-      this._renderParabolicReflector(ctx, ref, ref === this.activeReflector);
+      const isFocused =
+        ref === this.draggedReflector ||
+        ref === this.hoveredReflector ||
+        ref === this.activeReflector;
+      this._renderParabolicReflector(ctx, ref, isFocused);
     }
     this._renderBeams(ctx);
 
-    if (this.activeReflector) {
-      this._renderPrompt(ctx, this.activeReflector);
+    const promptTarget = this.draggedReflector || this.hoveredReflector || this.activeReflector;
+    if (promptTarget) {
+      this._renderPrompt(ctx, promptTarget);
     }
   }
 
@@ -303,7 +348,6 @@ export class CatoptricAssembly {
     const pulse = 0.8 + 0.2 * Math.sin(this.time * 4);
 
     ctx.save();
-    // Obsidian emitter housing
     ctx.fillStyle = '#141928';
     ctx.beginPath();
     ctx.moveTo(x - 16, y);
@@ -316,7 +360,6 @@ export class CatoptricAssembly {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Vitric lens aperture
     ctx.translate(x, pivotY);
     ctx.rotate(angle);
     ctx.fillStyle = `rgba(110, 231, 249, ${0.9 * pulse})`;
@@ -327,8 +370,8 @@ export class CatoptricAssembly {
   }
 
   _renderParabolicReflector(ctx, ref, isHighlighted) {
-    const normalAngle = ref.presetAngles[ref.angleIndex];
     const r = ref.aperture;
+    const dishDepth = 10 + ref.tilt * 10; // Tilt visually modulates dish pitch/curvature
 
     ctx.save();
     // Pedestal mount
@@ -344,9 +387,30 @@ export class CatoptricAssembly {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Parabolic obsidian-glass dish oriented along normalAngle
     ctx.translate(ref.x, ref.pivotY);
-    ctx.rotate(normalAngle);
+
+    // Subtle interactive aim ring when hovered/nearby/dragged
+    if (isHighlighted) {
+      ctx.strokeStyle = 'rgba(110, 231, 249, 0.25)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.rotate(ref.angle);
+
+    // Normal aim guide tick when focused
+    if (isHighlighted) {
+      ctx.strokeStyle = 'rgba(157, 124, 255, 0.55)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.lineTo(r + 14, 0);
+      ctx.stroke();
+    }
 
     // Outer obsidian backing curve
     ctx.strokeStyle = '#252d45';
@@ -354,21 +418,25 @@ export class CatoptricAssembly {
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-6, -r);
-    ctx.quadraticCurveTo(10, 0, -6, r);
+    ctx.quadraticCurveTo(dishDepth, 0, -6, r);
     ctx.stroke();
 
     // Inner reflective vitric-edge parabolic mirror face
-    ctx.strokeStyle = ref.hitThisFrame ? '#ffffff' : isHighlighted ? '#6ee7f9' : 'rgba(110, 231, 249, 0.78)';
+    ctx.strokeStyle = ref.hitThisFrame
+      ? '#ffffff'
+      : isHighlighted
+        ? '#6ee7f9'
+        : 'rgba(110, 231, 249, 0.78)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(-4, -r + 2);
-    ctx.quadraticCurveTo(9, 0, -4, r - 2);
+    ctx.quadraticCurveTo(dishDepth - 1, 0, -4, r - 2);
     ctx.stroke();
 
-    // Focal node indicator in front of dish
-    ctx.fillStyle = ref.hitThisFrame ? '#6ee7f9' : 'rgba(157, 124, 255, 0.65)';
+    // Focal node indicator
+    ctx.fillStyle = ref.hitThisFrame ? '#6ee7f9' : 'rgba(157, 124, 255, 0.75)';
     ctx.beginPath();
-    ctx.arc(10, 0, 3, 0, Math.PI * 2);
+    ctx.arc(dishDepth, 0, 3, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -380,8 +448,6 @@ export class CatoptricAssembly {
     const spin = this.time * (1.2 + res * 3.5);
 
     ctx.save();
-
-    // Base plinth on plat-center-high
     ctx.fillStyle = '#151a29';
     ctx.beginPath();
     ctx.moveTo(x - 28, y);
@@ -394,7 +460,6 @@ export class CatoptricAssembly {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Focal core & rotating vitric-edge rings
     ctx.translate(x, coreY);
 
     if (res > 0.02) {
@@ -409,7 +474,6 @@ export class CatoptricAssembly {
       ctx.fill();
     }
 
-    // Outer vitric octagon frame
     ctx.save();
     ctx.rotate(spin);
     ctx.strokeStyle = res > 0.5 ? '#6ee7f9' : 'rgba(110, 231, 249, 0.45)';
@@ -426,7 +490,6 @@ export class CatoptricAssembly {
     ctx.stroke();
     ctx.restore();
 
-    // Inner counter-rotating prism ring
     ctx.save();
     ctx.rotate(-spin * 1.4);
     ctx.strokeStyle = res > 0.5 ? '#9d7cff' : 'rgba(157, 124, 255, 0.4)';
@@ -434,7 +497,6 @@ export class CatoptricAssembly {
     ctx.strokeRect(-radius * 0.52, -radius * 0.52, radius * 1.04, radius * 1.04);
     ctx.restore();
 
-    // Central vitric crystal core
     ctx.fillStyle = res > 0.5 ? '#ffffff' : 'rgba(110, 231, 249, 0.4)';
     ctx.beginPath();
     ctx.arc(0, 0, 5 + res * 3, 0, Math.PI * 2);
@@ -450,7 +512,6 @@ export class CatoptricAssembly {
     ctx.lineCap = 'round';
 
     for (const seg of this.beamSegments) {
-      // Wide outer prism glow
       ctx.strokeStyle = this.isAligned
         ? `rgba(157, 124, 255, ${0.32 * pulse})`
         : `rgba(110, 231, 249, ${0.24 * pulse})`;
@@ -460,7 +521,6 @@ export class CatoptricAssembly {
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
 
-      // Crisp inner catoptric beam
       ctx.strokeStyle = this.isAligned ? '#e0faff' : 'rgba(110, 231, 249, 0.92)';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -469,7 +529,6 @@ export class CatoptricAssembly {
       ctx.stroke();
     }
 
-    // Impact flares
     for (const pt of this.impactPoints) {
       ctx.fillStyle = pt.kind === 'assembly' ? '#ffffff' : 'rgba(110, 231, 249, 0.85)';
       ctx.beginPath();
@@ -481,14 +540,16 @@ export class CatoptricAssembly {
   }
 
   _renderPrompt(ctx, ref) {
-    const label = '[E] Aim Parabolic Dish';
-    const y = ref.pivotY - 38;
+    const rotDeg = Math.round((ref.angle * 180) / Math.PI);
+    const tiltDeg = Math.round((ref.tilt * 180) / Math.PI);
+    const label = `ROT ${rotDeg}°  TILT ${tiltDeg}°  |  Drag/Q-R  Wheel/T-G  [E] Preset`;
+    const y = ref.pivotY - 42;
 
     ctx.save();
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     const boxW = ctx.measureText(label).width + 16;
 
-    ctx.fillStyle = 'rgba(8, 9, 12, 0.84)';
+    ctx.fillStyle = 'rgba(8, 9, 12, 0.86)';
     ctx.fillRect(ref.x - boxW / 2, y - 11, boxW, 22);
     ctx.strokeStyle = 'rgba(110, 231, 249, 0.7)';
     ctx.lineWidth = 1;
