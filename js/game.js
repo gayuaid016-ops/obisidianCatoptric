@@ -14,6 +14,7 @@ import { WindSystem } from './wind.js';
 import { CleavagePlaneManager } from './cleavage.js';
 import { LEVELS, GuidedTutorial } from './levels.js';
 import { FeedbackSystem } from './feedback.js';
+import { GameStateManager, GAME_STATES } from './gameState.js';
 import { renderCollisionDebug } from './physics.js';
 
 /**
@@ -46,6 +47,7 @@ export class Game {
     this.puzzle = new PuzzleManager();
     this.tutorial = new GuidedTutorial();
     this.feedback = new FeedbackSystem();
+    this.gameState = new GameStateManager();
     this.currentLevelIndex = 0;
     this.bestTimes = {};
     this.showCollisionBounds = false;
@@ -57,12 +59,20 @@ export class Game {
     this._prevWindState = 'calm';
 
     this.player.onHazardRespawn = (isHazard) => {
-      this.feedback.push(
-        isHazard ? 'SHATTER HAZARD HIT — RESPAWNING' : 'FELL INTO FISSURE — RESPAWNING',
-        'hazard',
-        2.0
-      );
-      this.feedback.triggerFlash('255, 90, 38', 0.32);
+      const reason = isHazard
+        ? 'Shattered by obsidian cleavage hazard'
+        : 'Lost in the volcanic magma fissure';
+      const failed = this.gameState.applyHazardDamage(reason);
+      if (failed) {
+        this.feedback.push('EXPEDITION FAILED — INTEGRITY DEPLETED', 'hazard', 2.8);
+      } else {
+        this.feedback.push(
+          `${isHazard ? 'SHATTER HAZARD' : 'MAGMA FISSURE'} — HP ${this.gameState.integrity}/${this.gameState.maxIntegrity}`,
+          'hazard',
+          2.0
+        );
+      }
+      this.feedback.triggerFlash('255, 90, 38', 0.34);
     };
 
     this.loadLevel(0);
@@ -78,11 +88,68 @@ export class Game {
       this.animationSystem.register(prism);
     }
 
-    // Fixed-timestep physics & input-edge consumption
-    this.updateSystem.addFixed(this.player);
+    // Fixed-timestep simulation & game state transitions
     this.updateSystem.addFixed({
       fixedUpdate: (dt) => {
         const level = LEVELS[this.currentLevelIndex];
+
+        if (this.input.wasJustPressed('level1')) {
+          this.gameState.startPlaying();
+          this.loadLevel(0);
+          this.input.endFrame();
+          return;
+        }
+        if (this.input.wasJustPressed('level2')) {
+          this.gameState.startPlaying();
+          this.loadLevel(1);
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.input.wasJustPressed('reset')) {
+          this.gameState.startPlaying();
+          this.loadLevel(this.currentLevelIndex);
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.gameState.state === GAME_STATES.TITLE) {
+          if (this.input.wasJustPressed('nextLevel') || this.input.wasJustPressed('jump')) {
+            this.gameState.startPlaying();
+          }
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.input.wasJustPressed('pause')) {
+          this.gameState.togglePause();
+        }
+
+        if (this.gameState.state === GAME_STATES.FAILURE) {
+          if (this.input.wasJustPressed('nextLevel')) {
+            this.gameState.startPlaying();
+            this.loadLevel(this.currentLevelIndex);
+          }
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.gameState.state === GAME_STATES.VICTORY) {
+          if (this.input.wasJustPressed('nextLevel')) {
+            const nextIdx = (this.currentLevelIndex + 1) % LEVELS.length;
+            this.gameState.startPlaying();
+            this.loadLevel(nextIdx);
+          }
+          this.input.endFrame();
+          return;
+        }
+
+        if (this.gameState.state !== GAME_STATES.PLAYING) {
+          this.input.endFrame();
+          return;
+        }
+
+        this.player.fixedUpdate(dt);
         const bounds = this.player.getBounds();
 
         if (level.windEnabled) {
@@ -126,19 +193,6 @@ export class Game {
             'info',
             1.4
           );
-        }
-        if (this.input.wasJustPressed('level1')) {
-          this.loadLevel(0);
-        }
-        if (this.input.wasJustPressed('level2')) {
-          this.loadLevel(1);
-        }
-        if (this.input.wasJustPressed('nextLevel') && this.puzzle.isSolved) {
-          const nextIdx = (this.currentLevelIndex + 1) % LEVELS.length;
-          this.loadLevel(nextIdx);
-        }
-        if (this.input.wasJustPressed('reset')) {
-          this.loadLevel(this.currentLevelIndex);
         }
         this.input.endFrame();
       },
@@ -199,6 +253,7 @@ export class Game {
     this.renderSystem.addLayer(this.puzzle);
     this.renderSystem.addLayer(this.tutorial);
     this.renderSystem.addLayer(this.feedback);
+    this.renderSystem.addLayer(this.gameState);
 
     this.loop = new GameLoop({
       onFixedUpdate: (dt) => this.updateSystem.fixedUpdate(dt),
@@ -209,10 +264,12 @@ export class Game {
           levelNumber: level.id,
           totalLevels: LEVELS.length,
           levelName: level.name,
+          integrity: this.gameState.integrity,
+          maxIntegrity: this.gameState.maxIntegrity,
           elapsedTime: this.puzzle.solveTime ?? this.puzzle.elapsedTime,
           bestTime: this.bestTimes[level.id] ?? null,
           fps: this.loop.fps,
-          isPaused: this.loop.isPaused,
+          isPaused: this.gameState.state === GAME_STATES.PAUSED || this.loop.isPaused,
           tokensCollected: this.tokens.collectedCount,
           tokensTotal: this.tokens.totalCount,
           beamAligned: this.catoptric.isAligned,
@@ -250,6 +307,7 @@ export class Game {
     this.wind.reset();
     this.cleavage.loadLevel(level.cleavagePlanes || []);
     this.player.respawn();
+    this.gameState.resetForLevel();
 
     this._prevTokens = 0;
     this._prevReceivers = 0;
@@ -310,6 +368,14 @@ export class Game {
         3.2
       );
       this.feedback.triggerFlash('255, 179, 71', 0.28);
+      this.gameState.triggerVictory({
+        levelId: level.id,
+        levelName: level.name,
+        solveTime: solveSec,
+        tokensCollected: this.tokens.collectedCount,
+        tokensTotal: this.tokens.totalCount,
+        hasNextLevel: this.currentLevelIndex < LEVELS.length - 1,
+      });
     }
   }
 

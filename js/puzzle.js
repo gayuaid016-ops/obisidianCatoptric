@@ -71,9 +71,6 @@ export class PuzzleManager {
    */
   render(ctx) {
     this._renderObjectivesPanel(ctx);
-    if (this.isSolved && this.requireShrine) {
-      this._renderSolvedBanner(ctx);
-    }
   }
 
   _renderObjectivesPanel(ctx) {

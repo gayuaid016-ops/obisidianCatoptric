@@ -114,6 +114,9 @@ export class RenderSystem {
     const levelNum = telemetry.levelNumber ?? 1;
     const totalLevels = telemetry.totalLevels ?? 2;
     const levelName = telemetry.levelName ?? `Level ${levelNum}`;
+    const integrity = telemetry.integrity ?? 3;
+    const maxIntegrity = telemetry.maxIntegrity ?? 3;
+    const hpText = `HP ${integrity}/${maxIntegrity}`;
     const timeText = `TIME ${this._formatTime(telemetry.elapsedTime ?? 0)}`;
     const bestText =
       telemetry.bestTime != null ? `  |  BEST ${this._formatTime(telemetry.bestTime)}` : '';
@@ -141,7 +144,7 @@ export class RenderSystem {
     ctx.textBaseline = 'middle';
 
     // Top-left primary status & timer bar
-    const primaryLine = `LVL ${levelNum}/${totalLevels}  |  ${timeText}${bestText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}  |  ${fpsText} (${statusText})`;
+    const primaryLine = `LVL ${levelNum}/${totalLevels}  |  ${hpText}  |  ${timeText}${bestText}  |  ${tokenText}  |  ${receiverText}  |  ${windText}  |  ${fpsText} (${statusText})`;
     const primaryW = Math.max(520, ctx.measureText(primaryLine).width + 24);
 
     ctx.fillStyle = 'rgba(8, 9, 12, 0.72)';
@@ -165,7 +168,7 @@ export class RenderSystem {
 
     ctx.fillStyle = 'rgba(230, 233, 240, 0.58)';
     ctx.fillText(
-      'Move: A/D  Jump: Space  Aim: Mouse Drag/Wheel or Q-R/T-G  Preset: E  Bounds: B  Reset: Backspace  Levels: 1/2',
+      'Move: A/D  Jump: Space  Aim: Mouse/Q-R/T-G  Preset: E  Pause: P/Esc  Restart: Backspace  Levels: 1/2',
       18,
       68
     );
