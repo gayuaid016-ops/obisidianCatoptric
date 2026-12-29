@@ -9,6 +9,7 @@ import { TokenManager } from './tokens.js';
 import { InteractableManager } from './interactables.js';
 import { CatoptricAssembly } from './catoptric.js';
 import { SunbeamSystem } from './sunbeam.js';
+import { PuzzleManager } from './puzzle.js';
 
 /**
  * Core game orchestrator wiring the loop, update system,
@@ -32,6 +33,7 @@ export class Game {
     this.interactables = new InteractableManager();
     this.catoptric = new CatoptricAssembly(this.environment);
     this.sunbeams = new SunbeamSystem();
+    this.puzzle = new PuzzleManager();
 
     // Animated catoptric prism beacons placed across quarry platforms
     this.prisms = [
@@ -52,6 +54,19 @@ export class Game {
         this.tokens.update(dt, bounds);
         this.interactables.update(dt, bounds, this.input);
         this.catoptric.update(dt, bounds, this.input);
+        this.puzzle.update(dt, {
+          activatedReceivers: this.catoptric.activatedReceiverCount,
+          totalReceivers: this.catoptric.totalReceiverCount,
+          shrineActivated: this.interactables.isApexShrineActivated(),
+          tokensCollected: this.tokens.collectedCount,
+          tokensTotal: this.tokens.totalCount,
+        });
+        if (this.input.wasJustPressed('reset')) {
+          this.catoptric.reset();
+          this.interactables.reset();
+          this.puzzle.reset();
+          this.player.respawn();
+        }
         this.input.endFrame();
       },
     });
@@ -76,6 +91,7 @@ export class Game {
       },
     });
     this.renderSystem.addLayer(this.player);
+    this.renderSystem.addLayer(this.puzzle);
 
     this.loop = new GameLoop({
       onFixedUpdate: (dt) => this.updateSystem.fixedUpdate(dt),
@@ -87,8 +103,10 @@ export class Game {
           tokensCollected: this.tokens.collectedCount,
           tokensTotal: this.tokens.totalCount,
           beamAligned: this.catoptric.isAligned,
-          receiverCharge: this.catoptric.solarReceiver.charge,
-          receiverActivated: this.catoptric.solarReceiver.isActivated,
+          receiversActivated: this.catoptric.activatedReceiverCount,
+          receiversTotal: this.catoptric.totalReceiverCount,
+          chargingReceiver: this.catoptric.activeChargingReceiver,
+          puzzleSolved: this.puzzle.isSolved,
         }),
     });
 

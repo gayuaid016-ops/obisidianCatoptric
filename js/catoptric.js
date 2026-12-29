@@ -35,8 +35,10 @@ export class CatoptricAssembly {
       angle: Math.atan2(523 - 602, 545 - 165),
     };
 
-    const calibratedA = this._computeBisectorNormal(165, 602, 545, 523, 840, 433);
-    const calibratedB = this._computeBisectorNormal(545, 523, 840, 433, 650, 315);
+    const calibratedA_to_B = this._computeBisectorNormal(165, 602, 545, 523, 840, 433);
+    const calibratedA_to_West = this._computeBisectorNormal(165, 602, 545, 523, 265, 240);
+    const calibratedB_to_Center = this._computeBisectorNormal(545, 523, 840, 433, 650, 315);
+    const calibratedB_to_Apex = this._computeBisectorNormal(545, 523, 840, 433, 640, 165);
 
     this.reflectors = [
       {
@@ -46,7 +48,7 @@ export class CatoptricAssembly {
         pivotY: 523,
         aperture: 24,
         interactRadius: 64,
-        presetAngles: [-Math.PI * 0.48, calibratedA, -Math.PI * 0.25, -Math.PI * 0.72],
+        presetAngles: [-Math.PI * 0.48, calibratedA_to_B, calibratedA_to_West, -Math.PI * 0.72],
         angleIndex: 0,
         angle: -Math.PI * 0.48,
         tilt: 0,
@@ -59,7 +61,7 @@ export class CatoptricAssembly {
         pivotY: 433,
         aperture: 24,
         interactRadius: 64,
-        presetAngles: [-Math.PI * 0.65, -Math.PI * 0.85, calibratedB, -Math.PI * 0.42],
+        presetAngles: [-Math.PI * 0.65, calibratedB_to_Center, calibratedB_to_Apex, -Math.PI * 0.42],
         angleIndex: 0,
         angle: -Math.PI * 0.65,
         tilt: 0,
@@ -67,17 +69,63 @@ export class CatoptricAssembly {
       },
     ];
 
-    // Dedicated Solar Receiver & beam activation logic on plat-center-high
-    this.solarReceiver = new SolarReceiver({
-      x: 650,
-      y: 365,
-      coreY: 315,
-      radius: 24,
-      chargeTime: 1.1,
-    });
+    // Multiple Solar Receivers across the quarry terraces & ledges
+    this.receivers = [
+      new SolarReceiver({
+        x: 650,
+        y: 365,
+        coreY: 315,
+        radius: 24,
+        chargeTime: 0.95,
+      }),
+      new SolarReceiver({
+        x: 640,
+        y: 215,
+        coreY: 165,
+        radius: 24,
+        chargeTime: 0.95,
+      }),
+      new SolarReceiver({
+        x: 265,
+        y: 290,
+        coreY: 240,
+        radius: 22,
+        chargeTime: 0.95,
+      }),
+    ];
 
     this.beamSegments = [];
     this.impactPoints = [];
+  }
+
+  get activatedReceiverCount() {
+    let count = 0;
+    for (const receiver of this.receivers) {
+      if (receiver.isActivated) count += 1;
+    }
+    return count;
+  }
+
+  get totalReceiverCount() {
+    return this.receivers.length;
+  }
+
+  get activeChargingReceiver() {
+    return this.receivers.find((r) => r.isReceivingBeam) || null;
+  }
+
+  reset() {
+    for (const ref of this.reflectors) {
+      ref.angleIndex = 0;
+      ref.angle = ref.presetAngles[0];
+      ref.tilt = 0;
+    }
+    for (const receiver of this.receivers) {
+      receiver.isReceivingBeam = false;
+      receiver.charge = 0;
+      receiver.isActivated = false;
+      receiver.activationPulse = 0;
+    }
   }
 
   _computeBisectorNormal(inX, inY, hitX, hitY, outX, outY) {
@@ -183,7 +231,9 @@ export class CatoptricAssembly {
     }
 
     this._traceBeam();
-    this.solarReceiver.update(dt);
+    for (const receiver of this.receivers) {
+      receiver.update(dt);
+    }
 
     const targetResonance = this.isAligned ? 1 : 0;
     this.resonance += (targetResonance - this.resonance) * Math.min(1, dt * 5);
@@ -193,7 +243,9 @@ export class CatoptricAssembly {
     this.beamSegments = [];
     this.impactPoints = [];
     this.isAligned = false;
-    this.solarReceiver.beginFrame();
+    for (const receiver of this.receivers) {
+      receiver.beginFrame();
+    }
 
     for (const ref of this.reflectors) {
       ref.hitThisFrame = false;
@@ -211,6 +263,7 @@ export class CatoptricAssembly {
       let bestT = 1800;
       let hitKind = 'bounds';
       let hitRef = null;
+      let hitReceiver = null;
       let hitResult = null;
 
       const worldHit = intersectRayAABB(origin, dir, {
@@ -235,11 +288,14 @@ export class CatoptricAssembly {
         }
       }
 
-      const receiverHit = this.solarReceiver.detectBeam(origin, dir);
-      if (receiverHit && receiverHit.t < bestT) {
-        bestT = receiverHit.t;
-        hitKind = 'assembly';
-        hitResult = receiverHit;
+      for (const receiver of this.receivers) {
+        const receiverHit = receiver.detectBeam(origin, dir);
+        if (receiverHit && receiverHit.t < bestT) {
+          bestT = receiverHit.t;
+          hitKind = 'assembly';
+          hitReceiver = receiver;
+          hitResult = receiverHit;
+        }
       }
 
       for (const ref of this.reflectors) {
@@ -272,9 +328,9 @@ export class CatoptricAssembly {
       });
       this.impactPoints.push({ x: endPoint.x, y: endPoint.y, kind: hitKind });
 
-      if (hitKind === 'assembly' && hitResult) {
+      if (hitKind === 'assembly' && hitReceiver && hitResult) {
         this.isAligned = true;
-        this.solarReceiver.registerHit(hitResult.point);
+        hitReceiver.registerHit(hitResult.point);
         break;
       }
 
@@ -308,7 +364,9 @@ export class CatoptricAssembly {
    */
   render(ctx) {
     this._renderEmitter(ctx);
-    this.solarReceiver.render(ctx);
+    for (const receiver of this.receivers) {
+      receiver.render(ctx);
+    }
     for (const ref of this.reflectors) {
       const isFocused =
         ref === this.draggedReflector ||

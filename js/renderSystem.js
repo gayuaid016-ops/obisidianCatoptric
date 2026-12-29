@@ -107,23 +107,21 @@ export class RenderSystem {
     const statusText = telemetry.isPaused ? 'PAUSED' : 'RUNNING';
     const tokenText = `SHARDS ${telemetry.tokensCollected ?? 0}/${telemetry.tokensTotal ?? 0}`;
 
-    let receiverText = 'RECEIVER: DORMANT';
-    if (telemetry.receiverActivated) {
-      receiverText = 'RECEIVER: ACTIVATED';
-    } else if ((telemetry.receiverCharge ?? 0) > 0.01) {
-      receiverText = `RECEIVER: CHARGING ${Math.round(telemetry.receiverCharge * 100)}%`;
+    let receiverText = `RECEIVERS ${telemetry.receiversActivated ?? 0}/${telemetry.receiversTotal ?? 0}`;
+    if (telemetry.chargingReceiver) {
+      receiverText += ` (${Math.round(telemetry.chargingReceiver.charge * 100)}%)`;
     }
 
     ctx.save();
     ctx.fillStyle = 'rgba(8, 9, 12, 0.65)';
-    ctx.fillRect(16, 14, 445, 26);
-    ctx.strokeStyle = telemetry.receiverActivated
-      ? 'rgba(255, 179, 71, 0.75)'
+    ctx.fillRect(16, 14, 465, 26);
+    ctx.strokeStyle = telemetry.puzzleSolved
+      ? 'rgba(255, 179, 71, 0.8)'
       : telemetry.beamAligned
         ? 'rgba(157, 124, 255, 0.6)'
         : 'rgba(110, 231, 249, 0.25)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(16.5, 14.5, 444, 25);
+    ctx.strokeRect(16.5, 14.5, 464, 25);
 
     ctx.fillStyle = 'rgba(230, 233, 240, 0.9)';
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';

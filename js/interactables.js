@@ -41,6 +41,18 @@ export class InteractableManager {
     ];
   }
 
+  isApexShrineActivated() {
+    const shrine = this.objects.find((obj) => obj.id === 'shrine-apex');
+    return Boolean(shrine && shrine.activated);
+  }
+
+  reset() {
+    for (const obj of this.objects) {
+      if (obj.kind === 'mirror') obj.angleIndex = 0;
+      if (obj.kind === 'shrine') obj.activated = false;
+    }
+  }
+
   /**
    * Check proximity to player and handle interaction key press.
    * @param {number} dt

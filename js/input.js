@@ -7,6 +7,7 @@ const KEY_BINDINGS = {
   rotateCW: ['KeyR', 'BracketRight'],
   tiltUp: ['KeyT', 'PageUp'],
   tiltDown: ['KeyG', 'PageDown'],
+  reset: ['Backspace'],
 };
 
 /**
