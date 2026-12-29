@@ -5,6 +5,20 @@ export const CONFIG = {
   FIXED_TIMESTEP: 1 / 60, // 60 Hz fixed update step
   MAX_DELTA_TIME: 0.05, // Clamp frame delta (seconds) to avoid spiral of death
   SHOW_DEBUG_HUD: true,
+  PLAYER: {
+    WIDTH: 26,
+    HEIGHT: 42,
+    GRAVITY: 1550,
+    MOVE_SPEED: 290,
+    GROUND_ACCEL: 2400,
+    AIR_ACCEL: 1650,
+    GROUND_FRICTION: 2200,
+    JUMP_VELOCITY: -590,
+    MAX_FALL_SPEED: 920,
+    COYOTE_TIME: 0.1,
+    SPAWN_X: 110,
+    SPAWN_Y: 560,
+  },
   PALETTE: {
     skyTop: '#07080d',
     skyMid: '#12101c',
