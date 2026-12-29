@@ -8,41 +8,13 @@ export class CleavagePlaneManager {
   constructor() {
     this.time = 0;
 
-    this.definitions = [
-      {
-        id: 'cleavage-chasm',
-        x: 525,
-        y: 625,
-        width: 130,
-        height: 16,
-        warningDuration: 0.95,
-        shatterDuration: 0.3,
-        respawnDuration: 2.8,
-      },
-      {
-        id: 'cleavage-west',
-        x: 355,
-        y: 425,
-        width: 110,
-        height: 16,
-        warningDuration: 0.85,
-        shatterDuration: 0.3,
-        respawnDuration: 2.6,
-      },
-      {
-        id: 'cleavage-east',
-        x: 965,
-        y: 375,
-        width: 120,
-        height: 16,
-        warningDuration: 0.85,
-        shatterDuration: 0.3,
-        respawnDuration: 2.6,
-      },
-    ];
-
+    this.definitions = [];
     this.planes = [];
     this.shards = [];
+  }
+
+  loadLevel(definitions = []) {
+    this.definitions = definitions.map((d) => ({ ...d }));
     this.reset();
   }
 

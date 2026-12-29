@@ -103,6 +103,12 @@ export class Game {
         if (this.input.wasJustPressed('toggleBounds')) {
           this.showCollisionBounds = !this.showCollisionBounds;
         }
+        if (this.input.wasJustPressed('level1')) {
+          this.loadLevel(0);
+        }
+        if (this.input.wasJustPressed('level2')) {
+          this.loadLevel(1);
+        }
         if (this.input.wasJustPressed('nextLevel') && this.puzzle.isSolved) {
           const nextIdx = (this.currentLevelIndex + 1) % LEVELS.length;
           this.loadLevel(nextIdx);
@@ -212,7 +218,7 @@ export class Game {
     this.puzzle.loadLevel(level.puzzle);
     this.tutorial.reset(level.guidedTutorial);
     this.wind.reset();
-    this.cleavage.reset();
+    this.cleavage.loadLevel(level.cleavagePlanes || []);
     this.player.respawn();
   }
 

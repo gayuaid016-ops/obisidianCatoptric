@@ -10,6 +10,8 @@ const KEY_BINDINGS = {
   reset: ['Backspace'],
   toggleBounds: ['KeyB'],
   nextLevel: ['Enter'],
+  level1: ['Digit1'],
+  level2: ['Digit2'],
 };
 
 /**
