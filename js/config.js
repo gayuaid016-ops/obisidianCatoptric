@@ -2,7 +2,9 @@ export const CONFIG = {
   WORLD_WIDTH: 1280,
   WORLD_HEIGHT: 720,
   BACKGROUND_COLOR: '#08090c',
-  MAX_DELTA_TIME: 0.05, // Clamp dt (seconds) to avoid large jumps on tab switch
+  FIXED_TIMESTEP: 1 / 60, // 60 Hz fixed update step
+  MAX_DELTA_TIME: 0.05, // Clamp frame delta (seconds) to avoid spiral of death
+  SHOW_DEBUG_HUD: true,
   PALETTE: {
     skyTop: '#07080d',
     skyMid: '#12101c',
